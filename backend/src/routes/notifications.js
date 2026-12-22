@@ -1,0 +1,14 @@
+import { Router } from 'express';
+import { authenticate } from '../middleware/auth.js';
+import * as c from '../controllers/notificationController.js';
+const router = Router();
+router.get('/', authenticate, c.list);
+router.get('/unread-count', authenticate, c.unreadCount);
+router.get('/:id', authenticate, c.get);
+router.post('/', authenticate, c.create);
+router.put('/:id/read', authenticate, c.markAsRead);
+router.post('/:id/read', authenticate, c.markAsRead);
+router.put('/read-all', authenticate, c.markAllAsRead);
+router.post('/mark-all-read', authenticate, c.markAllAsRead);
+router.delete('/:id', authenticate, c.remove);
+export default router;

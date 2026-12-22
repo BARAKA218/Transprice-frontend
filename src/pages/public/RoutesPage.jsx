@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import {
   MapPin,
@@ -33,9 +33,12 @@ const fadeUp = {
 const PAGE_SIZE = 9;
 
 export default function RoutesPage() {
+  const location = useLocation();
+  const [searchParams] = useSearchParams();
+  const searchParam = searchParams.get('search') || '';
   const [allRoutes, setAllRoutes] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = useState(searchParam);
   const [filterDistrict, setFilterDistrict] = useState('');
   const [filterTransport, setFilterTransport] = useState('');
   const [filterStatus, setFilterStatus] = useState('');
@@ -75,10 +78,15 @@ export default function RoutesPage() {
     });
   }, [debouncedSearch, filterDistrict, filterTransport, filterStatus, allRoutes]);
 
-  const { currentPage, totalPages, startIndex, endIndex, goToPage } = usePagination({
+  const { currentPage, totalPages, startIndex, endIndex, goToPage, resetPage } = usePagination({
     totalItems: filtered.length,
     pageSize: PAGE_SIZE,
   });
+
+  useEffect(() => {
+    setSearch(searchParam);
+    resetPage();
+  }, [searchParam, location.key, resetPage]);
 
   const paginatedRoutes = filtered.slice(startIndex, endIndex);
 
@@ -315,6 +323,31 @@ export default function RoutesPage() {
               </div>
             </div>
 
+            {/* Stops */}
+            <div>
+              <p className="text-xs font-medium text-neutral-500 mb-2">Stops</p>
+              {selectedRoute.stops?.length > 0 ? (
+                <ol className="space-y-1.5">
+                  <li className="flex items-center gap-2 text-sm text-neutral-700">
+                    <span className="flex h-5 w-5 items-center justify-center rounded-full bg-green-100 text-[10px] font-bold text-green-700">A</span>
+                    {selectedRoute.origin}
+                  </li>
+                  {selectedRoute.stops.map((stop, index) => (
+                    <li key={`${stop.name}-${index}`} className="flex items-center gap-2 text-sm text-neutral-700">
+                      <span className="flex h-5 w-5 items-center justify-center rounded-full bg-amber-100 text-[10px] font-bold text-amber-700">{index + 1}</span>
+                      {stop.name}
+                    </li>
+                  ))}
+                  <li className="flex items-center gap-2 text-sm text-neutral-700">
+                    <span className="flex h-5 w-5 items-center justify-center rounded-full bg-navy-100 text-[10px] font-bold text-navy-900">B</span>
+                    {selectedRoute.destination}
+                  </li>
+                </ol>
+              ) : (
+                <p className="text-sm text-neutral-500">No intermediate stops recorded for this route.</p>
+              )}
+            </div>
+
             {/* Map */}
             <div>
               <p className="text-xs font-medium text-neutral-500 mb-2">Route Map</p>
@@ -324,6 +357,7 @@ export default function RoutesPage() {
                   destination={selectedRoute.destination}
                   originCoords={selectedRoute.coordinates?.origin}
                   destinationCoords={selectedRoute.coordinates?.destination}
+                  stops={selectedRoute.stops}
                 />
               </div>
             </div>

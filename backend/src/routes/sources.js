@@ -1,0 +1,12 @@
+import { Router } from 'express';
+import { authenticate, authorize } from '../middleware/auth.js';
+import * as c from '../controllers/sourceController.js';
+const router = Router();
+const ADMIN = ['ADMIN', 'SUPER_ADMIN', 'AUTHORITY'];
+router.get('/', authenticate, c.list);
+router.get('/:id', authenticate, c.get);
+router.get('/:id/health', authenticate, c.health);
+router.post('/', authenticate, authorize(...ADMIN), c.create);
+router.put('/:id', authenticate, authorize(...ADMIN), c.update);
+router.delete('/:id', authenticate, authorize(...ADMIN), c.remove);
+export default router;

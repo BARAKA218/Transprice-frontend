@@ -1,0 +1,13 @@
+import { Router } from 'express';
+import { authenticate, authorize, optionalAuthenticate } from '../middleware/auth.js';
+import * as c from '../controllers/transportUpdateController.js';
+const router = Router();
+const ADMIN = ['ADMIN', 'SUPER_ADMIN', 'AUTHORITY'];
+router.get('/', optionalAuthenticate, c.list);
+router.get('/:id', optionalAuthenticate, c.get);
+router.post('/', authenticate, authorize(...ADMIN), c.create);
+router.put('/:id', authenticate, authorize(...ADMIN), c.update);
+router.delete('/:id', authenticate, authorize(...ADMIN), c.remove);
+router.post('/:id/publish', authenticate, authorize(...ADMIN), c.publish);
+router.post('/:id/unpublish', authenticate, authorize(...ADMIN), c.unpublish);
+export default router;

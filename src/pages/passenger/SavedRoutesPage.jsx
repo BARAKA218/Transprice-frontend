@@ -23,7 +23,7 @@ export default function SavedRoutesPage() {
   useEffect(() => {
     async function load() {
       try {
-        const allRoutes = await routeService.getRoutes();
+        const { data: allRoutes } = await routeService.getRoutes();
         setRoutes(allRoutes.filter((r) => savedIds.includes(r.id)));
       } catch (err) {
         console.error(err);

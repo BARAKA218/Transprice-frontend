@@ -15,7 +15,7 @@ import StatCard from '../../components/common/StatCard';
 import EmptyState from '../../components/common/EmptyState';
 import ErrorState from '../../components/common/ErrorState';
 import { reportService } from '../../services/api';
-import { formatCurrency, formatDate } from '../../utils/helpers';
+import { formatCurrency, downloadCsv } from '../../utils/helpers';
 import {
   ResponsiveContainer,
   LineChart,
@@ -31,15 +31,6 @@ const reportTypes = [
   { id: 'trips', label: 'Trips Report', description: 'Total trips, passengers and route performance over the selected period.', icon: Users },
   { id: 'revenue', label: 'Revenue Report', description: 'Revenue collected, per-route breakdown and month-over-month trends.', icon: FileBarChart },
   { id: 'complaints', label: 'Complaints Report', description: 'Complaint volume, categories and resolution performance.', icon: MessageSquare },
-];
-
-const sampleTrends = [
-  { month: 'Jul', trips: 3200, revenue: 8400000, complaints: 9 },
-  { month: 'Aug', trips: 3480, revenue: 9120000, complaints: 12 },
-  { month: 'Sep', trips: 3310, revenue: 8680000, complaints: 8 },
-  { month: 'Oct', trips: 3940, revenue: 10320000, complaints: 15 },
-  { month: 'Nov', trips: 4210, revenue: 11040000, complaints: 11 },
-  { month: 'Dec', trips: 4520, revenue: 11880000, complaints: 13 },
 ];
 
 export default function CooperativeReportsPage() {
@@ -88,9 +79,22 @@ export default function CooperativeReportsPage() {
   };
 
   const handleExport = () => {
+    if (!report) return;
+    const rows = Object.entries(report.summary || {}).map(([key, value]) => ({
+      metric: key.replace(/([A-Z])/g, ' $1').trim(),
+      value,
+    }));
+    const exportedFile = downloadCsv(
+      `transprice-${activeType}-${new Date().toISOString().slice(0, 10)}`,
+      rows,
+      [
+        { key: 'metric', label: 'Metric' },
+        { key: 'value', label: 'Value' },
+      ]
+    );
+    if (!exportedFile) return;
     setExported(activeType);
     setTimeout(() => setExported(null), 2500);
-    window.alert('Export will be available soon. Your report is ready for download in a future update.');
   };
 
   if (error && loading === false && !report) {
@@ -197,7 +201,7 @@ export default function CooperativeReportsPage() {
               />
             </div>
 
-            {(report.summary?.totalTrips || report.summary?.total) && (
+            {report.trends?.length > 0 && (
               <Card className="p-5">
                 <div className="mb-4 flex items-center justify-between">
                   <p className="font-semibold text-neutral-900 dark:text-neutral-100">
@@ -209,7 +213,7 @@ export default function CooperativeReportsPage() {
                 </div>
                 <div className="h-72">
                   <ResponsiveContainer width="100%" height="100%">
-                    <LineChart data={sampleTrends} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
+                    <LineChart data={report.trends} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
                       <CartesianGrid strokeDasharray="3 3" stroke="#e5e5e5" />
                       <XAxis dataKey="month" tick={{ fontSize: 12, fill: '#737373' }} axisLine={{ stroke: '#e5e5e5' }} tickLine={false} />
                       <YAxis

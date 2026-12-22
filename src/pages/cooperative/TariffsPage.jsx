@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
-import { DollarSign, ChevronRight, History, Filter } from 'lucide-react';
+import { DollarSign, ChevronRight, History } from 'lucide-react';
 import Card from '../../components/common/Card';
 import StatusBadge from '../../components/common/StatusBadge';
 import EmptyState from '../../components/common/EmptyState';
@@ -8,21 +8,13 @@ import ErrorState from '../../components/common/ErrorState';
 import Select from '../../components/common/Select';
 import Modal from '../../components/common/Modal';
 import { CardSkeleton, TableSkeleton } from '../../components/common/LoadingSkeleton';
-import { fareService, routeService } from '../../services/api';
+import { fareService } from '../../services/api';
 import { TRANSPORT_TYPES } from '../../data/mockData';
 import { formatCurrency, formatDate, getTransportTypeLabel } from '../../utils/helpers';
 
-const historyData = [
-  { id: 'h1', route: 'Kigali - Huye', transportType: 'bus', previous: 3000, updated: 3500, changedAt: '2025-09-01', changedBy: 'Authority', reason: 'Annual review' },
-  { id: 'h2', route: 'Kigali - Musanze', transportType: 'bus', previous: 2200, updated: 2500, changedAt: '2025-11-15', changedBy: 'Authority', reason: 'Fuel price adjustment' },
-  { id: 'h3', route: 'Kigali - Rubavu', transportType: 'bus', previous: 4500, updated: 5000, changedAt: '2025-12-01', changedBy: 'Authority', reason: 'Cost review' },
-  { id: 'h4', route: 'Kigali - Nyagatare', transportType: 'bus', previous: 2800, updated: 3000, changedAt: '2025-11-01', changedBy: 'Authority', reason: 'Inflation adjustment' },
-  { id: 'h5', route: 'Huye - Nyanza', transportType: 'bus', previous: 1400, updated: 1500, changedAt: '2025-10-01', changedBy: 'Authority', reason: 'Sector review' },
-];
-
 export default function TariffsPage() {
   const [fares, setFares] = useState([]);
-  const [routes, setRoutes] = useState([]);
+  const [history, setHistory] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [statusFilter, setStatusFilter] = useState('');
@@ -35,13 +27,13 @@ export default function TariffsPage() {
     const load = async () => {
       try {
         setLoading(true);
-        const [fareRes, routeRes] = await Promise.allSettled([
+        const [fareRes, historyRes] = await Promise.allSettled([
           fareService.getFares(),
-          routeService.getRoutes(),
+          fareService.getAllFareHistory(),
         ]);
         if (!mounted) return;
         setFares(fareRes.status === 'fulfilled' ? fareRes.value.data : []);
-        setRoutes(routeRes.status === 'fulfilled' ? routeRes.value.data : []);
+        setHistory(historyRes.status === 'fulfilled' ? historyRes.value : []);
       } catch (err) {
         if (mounted) setError(err.message);
       } finally {
@@ -173,6 +165,8 @@ export default function TariffsPage() {
         >
           {loading ? (
             <TableSkeleton rows={5} columns={5} />
+          ) : history.length === 0 ? (
+            <EmptyState title="No tariff history yet" description="Fare changes will appear here once they are published." />
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full border-collapse">
@@ -187,7 +181,7 @@ export default function TariffsPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {historyData.map((h) => (
+                  {history.map((h) => (
                     <tr key={h.id} className="border-b border-neutral-100 transition-colors hover:bg-neutral-50 dark:border-neutral-800 dark:hover:bg-neutral-800/50">
                       <td className="px-4 py-3 text-sm text-neutral-700 dark:text-neutral-300">{formatDate(h.changedAt)}</td>
                       <td className="px-4 py-3 text-sm text-neutral-700 dark:text-neutral-300">{h.route}</td>

@@ -1,8 +1,8 @@
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import { motion } from 'framer-motion';
 import { Link } from 'react-router-dom';
-import { Bell, CheckCheck, Check, Search } from 'lucide-react';
-import { mockNotifications } from '../../data/mockData';
+import { Bell, CheckCheck } from 'lucide-react';
+import { useNotificationStore } from '../../store';
 import { formatDate } from '../../utils/helpers';
 
 const containerVariants = { hidden: { opacity: 0 }, visible: { opacity: 1, transition: { staggerChildren: 0.08 } } };
@@ -20,8 +20,15 @@ const TYPE_STYLES = {
 };
 
 export default function NotificationsPage() {
-  const [notifications, setNotifications] = useState(mockNotifications);
+  const notifications = useNotificationStore((state) => state.notifications);
+  const fetchNotifications = useNotificationStore((state) => state.fetchNotifications);
+  const markAsRead = useNotificationStore((state) => state.markAsRead);
+  const markAllAsRead = useNotificationStore((state) => state.markAllAsRead);
   const [filter, setFilter] = useState('ALL');
+
+  useEffect(() => {
+    fetchNotifications();
+  }, [fetchNotifications]);
 
   const unread = notifications.filter((n) => !n.isRead).length;
 
@@ -33,11 +40,9 @@ export default function NotificationsPage() {
 
   const types = useMemo(() => ['ALL', 'UNREAD', ...new Set(notifications.map((n) => n.type))], [notifications]);
 
-  const markAllRead = () =>
-    setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
+  const markAllRead = () => markAllAsRead();
 
-  const markRead = (id) =>
-    setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, isRead: true } : n)));
+  const markRead = (id) => markAsRead(id);
 
   return (
     <motion.div variants={containerVariants} initial="hidden" animate="visible" className="space-y-6">

@@ -74,13 +74,12 @@ export default function CooperativeComplaintsPage() {
     return true;
   });
 
-  const statsData = [
-    { category: 'FARE', count: complaints.filter((c) => c.category === 'FARE').length },
-    { category: 'SAFETY', count: complaints.filter((c) => c.category === 'SAFETY').length },
-    { category: 'SERVICE', count: complaints.filter((c) => c.category === 'SERVICE').length },
-    { category: 'ROUTE', count: complaints.filter((c) => c.category === 'ROUTE').length },
-    { category: 'OTHER', count: complaints.filter((c) => c.category === 'OTHER').length },
-  ];
+  const categoryCounts = complaints.reduce((acc, c) => {
+    const key = c.category || 'OTHER';
+    acc[key] = (acc[key] || 0) + 1;
+    return acc;
+  }, {});
+  const statsData = Object.entries(categoryCounts).map(([category, count]) => ({ category, count }));
 
   const handleRespond = async () => {
     if (!response.trim() || !selected) return;

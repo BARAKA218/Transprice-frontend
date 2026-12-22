@@ -1,0 +1,12 @@
+import { Router } from 'express';
+import { authenticate, authorize, optionalAuthenticate } from '../middleware/auth.js';
+import * as c from '../controllers/fuelPriceController.js';
+const router = Router();
+const ADMIN = ['ADMIN', 'SUPER_ADMIN', 'AUTHORITY'];
+router.get('/', optionalAuthenticate, c.list);
+router.get('/current', c.current);
+router.get('/:id', optionalAuthenticate, c.get);
+router.post('/', authenticate, authorize(...ADMIN), c.create);
+router.put('/:id', authenticate, authorize(...ADMIN), c.update);
+router.delete('/:id', authenticate, authorize(...ADMIN), c.remove);
+export default router;

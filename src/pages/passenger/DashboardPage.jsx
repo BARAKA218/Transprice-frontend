@@ -33,7 +33,7 @@ export default function PassengerDashboard() {
           tripService.getTripStats(user?.id),
         ]);
         setRecentFares(fares);
-        setRecentTrips(trips.slice(0, 5));
+        setRecentTrips(trips.data.slice(0, 5));
         setStats(tripStats);
       } catch (err) {
         console.error(err);

@@ -1,0 +1,23 @@
+import { Router } from 'express';
+import { authenticate, authorize, optionalAuthenticate } from '../middleware/auth.js';
+import * as fc from '../controllers/fareController.js';
+
+const router = Router();
+const ADMIN_ROLES = ['ADMIN', 'SUPER_ADMIN', 'AUTHORITY'];
+router.get('/', optionalAuthenticate, fc.list);
+router.get('/history', optionalAuthenticate, fc.history);
+router.get('/history/:routeId', optionalAuthenticate, fc.history);
+router.get('/search', optionalAuthenticate, fc.search);
+router.get('/find', optionalAuthenticate, fc.findFareResult);
+router.get('/suggestions', optionalAuthenticate, fc.searchSuggestions);
+router.get('/popular', optionalAuthenticate, fc.popularRoutes);
+router.get('/recent', optionalAuthenticate, fc.recentFares);
+router.get('/:id', optionalAuthenticate, fc.get);
+router.get('/route/:routeId', optionalAuthenticate, fc.routeFares);
+router.post('/', authenticate, authorize(...ADMIN_ROLES), fc.create);
+router.put('/:id', authenticate, authorize(...ADMIN_ROLES), fc.update);
+router.delete('/:id', authenticate, authorize(...ADMIN_ROLES), fc.remove);
+router.post('/:id/publish', authenticate, authorize(...ADMIN_ROLES), fc.publish);
+router.post('/:id/unpublish', authenticate, authorize(...ADMIN_ROLES), fc.unpublish);
+router.post('/:id/archive', authenticate, authorize(...ADMIN_ROLES), fc.archive);
+export default router;

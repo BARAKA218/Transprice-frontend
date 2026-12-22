@@ -15,10 +15,9 @@ import {
   CheckCircle,
   Navigation,
 } from 'lucide-react';
-import { mockRoutes, mockFares, mockDistricts } from '../../data/mockData';
 import { TRANSPORT_TYPES } from '../../types';
 import { TRANSPORT_FILTERS } from '../../services/searchService';
-import { transportUpdateService, fareService } from '../../services/api';
+import { transportUpdateService, fareService, routeService, locationService } from '../../services/api';
 import { formatDate } from '../../utils/helpers';
 import LocationAutocomplete from '../../components/search/LocationAutocomplete';
 
@@ -79,12 +78,26 @@ export default function HomePage() {
   const [transportType, setTransportType] = useState('');
   const [recentUpdates, setRecentUpdates] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [stats, setStats] = useState({ routes: null, fares: null, districts: null });
 
   useEffect(() => {
     const load = async () => {
       try {
-        const { data } = await transportUpdateService.getUpdates();
-        setRecentUpdates(data.slice(0, 3));
+        const [updatesResult, routesResult, faresResult, districtsResult] = await Promise.allSettled([
+          transportUpdateService.getUpdates({ status: 'PUBLISHED', pageSize: 3 }),
+          routeService.getRoutes({ status: 'ACTIVE', pageSize: 1000 }),
+          fareService.getFares({ status: 'PUBLISHED', verificationStatus: 'VERIFIED', pageSize: 1000 }),
+          locationService.getDistricts(),
+        ]);
+        const updates = updatesResult.status === 'fulfilled'
+          ? (updatesResult.value?.data || [])
+          : [];
+        setRecentUpdates(updates.slice(0, 3));
+        setStats({
+          routes: routesResult.status === 'fulfilled' ? (routesResult.value?.total ?? routesResult.value?.data?.length ?? null) : null,
+          fares: faresResult.status === 'fulfilled' ? (faresResult.value?.total ?? faresResult.value?.data?.length ?? null) : null,
+          districts: districtsResult.status === 'fulfilled' ? (districtsResult.value?.length ?? null) : null,
+        });
       } catch {
         setRecentUpdates([]);
       } finally {
@@ -425,9 +438,9 @@ export default function HomePage() {
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-8">
             {[
-              { label: 'Routes', value: mockRoutes.length, icon: Route },
-              { label: 'Verified Fares', value: mockFares.length, icon: TrendingUp },
-              { label: 'Districts Covered', value: mockDistricts.length, icon: MapPin },
+              { label: 'Routes', value: stats.routes, icon: Route },
+              { label: 'Verified Fares', value: stats.fares, icon: TrendingUp },
+              { label: 'Districts Covered', value: stats.districts, icon: MapPin },
               { label: 'Transport Types', value: TRANSPORT_TYPES.length, icon: Bus },
             ].map((stat, i) => (
               <motion.div
@@ -440,7 +453,9 @@ export default function HomePage() {
                 className="text-center"
               >
                 <stat.icon size={28} className="text-green-400 mx-auto mb-3" />
-                <div className="text-3xl sm:text-4xl font-bold text-white mb-1">{stat.value}+</div>
+                <div className="text-3xl sm:text-4xl font-bold text-white mb-1">
+                  {stat.value === null ? '—' : `${stat.value}+`}
+                </div>
                 <div className="text-sm text-neutral-400">{stat.label}</div>
               </motion.div>
             ))}

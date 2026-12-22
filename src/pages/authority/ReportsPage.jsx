@@ -17,7 +17,7 @@ import StatusBadge from '../../components/common/StatusBadge';
 import EmptyState from '../../components/common/EmptyState';
 import ErrorState from '../../components/common/ErrorState';
 import { reportService } from '../../services/api';
-import { formatCurrency, formatDate } from '../../utils/helpers';
+import { formatDate, downloadCsv } from '../../utils/helpers';
 
 const templates = [
   {
@@ -94,9 +94,22 @@ export default function AuthorityReportsPage() {
   };
 
   const handleExport = () => {
+    if (!report) return;
+    const rows = Object.entries(report.summary || {}).map(([key, value]) => ({
+      metric: key.replace(/([A-Z])/g, ' $1').trim(),
+      value,
+    }));
+    const exportedFile = downloadCsv(
+      `transprice-${activeTemplate}-${new Date().toISOString().slice(0, 10)}`,
+      rows,
+      [
+        { key: 'metric', label: 'Metric' },
+        { key: 'value', label: 'Value' },
+      ]
+    );
+    if (!exportedFile) return;
     setExported(activeTemplate);
     setTimeout(() => setExported(null), 2500);
-    window.alert('Export is coming soon. The generated report is displayed below in preview mode.');
   };
 
   if (error && !report) {
@@ -216,7 +229,7 @@ export default function AuthorityReportsPage() {
                 Report preview ready
               </p>
               <p className="mt-1">
-                Full export with charts and tables will be available in CSV and PDF formats once the export module ships.
+                Use the Export button to download this report summary as a CSV file.
               </p>
             </div>
           </Card>

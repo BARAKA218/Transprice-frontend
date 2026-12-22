@@ -1,12 +1,11 @@
 import { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
-import { TrendingUp, PieChart as PieIcon, BarChart3, MessageSquare, Filter } from 'lucide-react';
+import { TrendingUp, PieChart as PieIcon, BarChart3, MessageSquare } from 'lucide-react';
 import Card from '../../components/common/Card';
 import Select from '../../components/common/Select';
 import ChartSkeletonPlaceholder from '../../components/common/LoadingSkeleton';
 import ErrorState from '../../components/common/ErrorState';
 import { analyticsService } from '../../services/api';
-import { DISTRICTS } from '../../data/mockData';
 import { formatCurrency } from '../../utils/helpers';
 import {
   ResponsiveContainer,
@@ -36,7 +35,6 @@ export default function AnalyticsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [dateRange, setDateRange] = useState('6mo');
-  const [districtFilter, setDistrictFilter] = useState('');
   const [fareData, setFareData] = useState([]);
   const [transportData, setTransportData] = useState([]);
   const [routeData, setRouteData] = useState([]);
@@ -54,10 +52,14 @@ export default function AnalyticsPage() {
           analyticsService.getComplaintTrends(),
         ]);
         if (!mounted) return;
-        setFareData(fareRes.status === 'fulfilled' ? fareRes.value.data.series : []);
-        setTransportData(transportRes.status === 'fulfilled' ? transportRes.value.data : []);
-        setRouteData(routeRes.status === 'fulfilled' ? routeRes.value.data : []);
-        setComplaintData(complaintRes.status === 'fulfilled' ? complaintRes.value.data : []);
+        setFareData(fareRes.status === 'fulfilled' ? fareRes.value : []);
+        setTransportData(transportRes.status === 'fulfilled' ? transportRes.value : []);
+        setRouteData(
+          routeRes.status === 'fulfilled' ? routeRes.value?.data || [] : []
+        );
+        setComplaintData(
+          complaintRes.status === 'fulfilled' ? complaintRes.value?.data || [] : []
+        );
       } catch (err) {
         if (mounted) setError(err.message);
       } finally {
@@ -70,21 +72,22 @@ export default function AnalyticsPage() {
     };
   }, []);
 
-  const filteredFareSeries = districtFilter
-    ? fareData.filter((s) => s.district === districtFilter)
-    : fareData;
+  const monthsBack =
+    dateRange === '12mo' ? 12 : dateRange === 'ytd' ? new Date().getMonth() + 1 : 6;
+  const now = new Date();
+  const cutoff = new Date(now.getFullYear(), now.getMonth() - monthsBack + 1, 1);
+  const cutoffKey = `${cutoff.getFullYear()}-${String(cutoff.getMonth() + 1).padStart(2, '0')}`;
 
-  const chartLabels = ['Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-
-  const lineData = chartLabels.map((month, i) => {
-    const point = { month };
-    filteredFareSeries.forEach((series) => {
-      point[series.district] = series.values[i];
-    });
-    return point;
-  });
-
-  const trendColors = ['#16a34a', '#0f2645', '#3b5f9f'];
+  const lineData = fareData
+    .filter((d) => d.month >= cutoffKey)
+    .map((d) => ({ month: d.month, avgFare: d.avgFare, fares: d.fares }));
+  const filteredComplaintData = complaintData.filter((d) => d.month >= cutoffKey);
+  const rangeLabel =
+    dateRange === '6mo'
+      ? 'last 6 months'
+      : dateRange === '12mo'
+      ? 'last 12 months'
+      : 'year to date';
 
   if (error) {
     return <ErrorState message="Failed to load analytics" description={error} />;
@@ -103,22 +106,13 @@ export default function AnalyticsPage() {
             Fare trends, transport usage, route popularity and complaint insights.
           </p>
         </div>
-        <div className="grid grid-cols-2 gap-3">
-          <Select
-            placeholder="Date range"
-            options={rangeOptions}
-            value={dateRange}
-            onChange={(e) => setDateRange(e.target.value)}
-            containerClassName="w-40"
-          />
-          <Select
-            placeholder="All districts"
-            options={DISTRICTS.map((d) => ({ value: d.name, label: d.name }))}
-            value={districtFilter}
-            onChange={(e) => setDistrictFilter(e.target.value)}
-            containerClassName="w-44"
-          />
-        </div>
+        <Select
+          placeholder="Date range"
+          options={rangeOptions}
+          value={dateRange}
+          onChange={(e) => setDateRange(e.target.value)}
+          containerClassName="w-40"
+        />
       </motion.div>
 
       {loading ? (
@@ -134,12 +128,7 @@ export default function AnalyticsPage() {
             <Card className="p-5">
               <div className="mb-4 flex items-center gap-2">
                 <TrendingUp size={18} className="text-green-600" />
-                <span className="font-semibold text-neutral-900 dark:text-neutral-100">Fare Trends by District</span>
-                {districtFilter && (
-                  <span className="ml-auto flex items-center gap-1 rounded-full bg-navy-50 px-2 py-0.5 text-xs font-medium text-navy-900 dark:bg-navy-900/40 dark:text-navy-300">
-                    <Filter size={12} /> {districtFilter}
-                  </span>
-                )}
+                <span className="font-semibold text-neutral-900 dark:text-neutral-100">Average Fare Trends</span>
               </div>
               <div className="h-72">
                 <ResponsiveContainer width="100%" height="100%">
@@ -153,20 +142,18 @@ export default function AnalyticsPage() {
                       tickFormatter={(v) => `${Math.round(v / 1000)}k`}
                     />
                     <Tooltip
-                      formatter={(value) => [formatCurrency(value), 'Fare']}
+                      formatter={(value) => [formatCurrency(value), 'Average fare']}
                       contentStyle={{ borderRadius: 12, border: '1px solid #e5e5e5', background: '#ffffff', fontSize: 13 }}
                     />
                     <Legend />
-                    {filteredFareSeries.map((series, idx) => (
-                      <Line
-                        key={series.district}
-                        type="monotone"
-                        dataKey={series.district}
-                        stroke={trendColors[idx % trendColors.length]}
-                        strokeWidth={3}
-                        dot={{ r: 4, fill: trendColors[idx % trendColors.length] }}
-                      />
-                    ))}
+                    <Line
+                      type="monotone"
+                      dataKey="avgFare"
+                      name="Average fare"
+                      stroke="#16a34a"
+                      strokeWidth={3}
+                      dot={{ r: 4, fill: '#16a34a' }}
+                    />
                   </LineChart>
                 </ResponsiveContainer>
               </div>
@@ -244,7 +231,7 @@ export default function AnalyticsPage() {
               </div>
               <div className="h-72">
                 <ResponsiveContainer width="100%" height="100%">
-                  <LineChart data={complaintData} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
+                  <LineChart data={filteredComplaintData} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
                     <CartesianGrid strokeDasharray="3 3" stroke="#e5e5e5" />
                     <XAxis dataKey="month" tick={{ fontSize: 12, fill: '#737373' }} axisLine={{ stroke: '#e5e5e5' }} tickLine={false} />
                     <YAxis tick={{ fontSize: 12, fill: '#737373' }} axisLine={false} tickLine={false} allowDecimals={false} />
@@ -260,8 +247,7 @@ export default function AnalyticsPage() {
           </div>
 
           <p className="text-xs text-neutral-400 dark:text-neutral-500">
-            Data reflects the selected period {dateRange === '6mo' ? '(last 6 months)' : dateRange === '12mo' ? '(last 12 months)' : '(year to date)'}
-            {districtFilter ? ` for ${districtFilter}` : ' for all districts'}.
+            Data reflects the selected period ({rangeLabel}) across all districts.
           </p>
         </>
       )}

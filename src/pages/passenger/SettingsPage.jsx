@@ -1,9 +1,12 @@
 import { useState, useEffect } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { Sun, Moon, Monitor, Bell, Globe, Lock, Save } from 'lucide-react';
-import { useThemeStore } from '../../store';
+import { useAuthStore, useThemeStore } from '../../store';
+import { userService } from '../../services/api';
 import Card from '../../components/common/Card';
 import Button from '../../components/common/Button';
+import ConfirmDialog from '../../components/common/ConfirmDialog';
 
 const containerVariants = { hidden: { opacity: 0 }, visible: { opacity: 1, transition: { staggerChildren: 0.08 } } };
 const itemVariants = { hidden: { opacity: 0, y: 12 }, visible: { opacity: 1, y: 0 } };
@@ -15,7 +18,9 @@ const THEME_OPTIONS = [
 ];
 
 export default function SettingsPage() {
+  const navigate = useNavigate();
   const { theme, setTheme } = useThemeStore();
+  const { user, logout } = useAuthStore();
   const [notifications, setNotifications] = useState({
     fareUpdates: true,
     routeUpdates: true,
@@ -24,6 +29,8 @@ export default function SettingsPage() {
   });
   const [language, setLanguage] = useState('en');
   const [saved, setSaved] = useState(false);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
   const toggleNotification = (key) => {
     setNotifications((prev) => ({ ...prev, [key]: !prev[key] }));
@@ -34,6 +41,20 @@ export default function SettingsPage() {
     localStorage.setItem('tp_language', language);
     setSaved(true);
     setTimeout(() => setSaved(false), 3000);
+  };
+
+  const handleDeleteAccount = async () => {
+    setDeleting(true);
+    try {
+      if (user?.id) await userService.deleteUser(user.id);
+      await logout();
+      localStorage.removeItem('tp_notifications');
+      localStorage.removeItem('tp_language');
+      navigate('/login', { replace: true });
+    } finally {
+      setDeleting(false);
+      setDeleteOpen(false);
+    }
   };
 
   useEffect(() => {
@@ -148,9 +169,9 @@ export default function SettingsPage() {
               Your personal data is stored securely and is only used to provide you with transport pricing information.
             </p>
             <div className="flex flex-wrap gap-3">
-              <a href="#" className="text-green-600 hover:text-green-700 dark:text-green-400 font-medium">Privacy Policy</a>
-              <a href="#" className="text-green-600 hover:text-green-700 dark:text-green-400 font-medium">Terms of Service</a>
-              <a href="#" className="text-red-500 hover:text-red-600 font-medium">Delete Account</a>
+              <Link to="/privacy" className="text-green-600 hover:text-green-700 dark:text-green-400 font-medium">Privacy Policy</Link>
+              <Link to="/terms" className="text-green-600 hover:text-green-700 dark:text-green-400 font-medium">Terms of Service</Link>
+              <button type="button" onClick={() => setDeleteOpen(true)} className="text-red-500 hover:text-red-600 font-medium">Delete Account</button>
             </div>
           </div>
         </Card>
@@ -159,6 +180,16 @@ export default function SettingsPage() {
       <motion.div variants={itemVariants}>
         <Button onClick={handleSave} leftIcon={Save} className="w-full sm:w-auto">Save Settings</Button>
       </motion.div>
+
+      <ConfirmDialog
+        isOpen={deleteOpen}
+        onClose={() => setDeleteOpen(false)}
+        onConfirm={handleDeleteAccount}
+        title="Delete your account?"
+        message="This removes your account and saved preferences. This action cannot be undone."
+        confirmText="Delete account"
+        loading={deleting}
+      />
     </motion.div>
   );
 }

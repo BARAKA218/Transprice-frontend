@@ -1,5 +1,6 @@
-import { NavLink, Link } from 'react-router-dom';
+import { NavLink, Link, useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
+import { useAuthStore } from '../../store';
 import {
   LayoutDashboard,
   Search,
@@ -121,6 +122,7 @@ const navItems = {
     { label: 'Analytics', to: '/authority/analytics', icon: 'BarChart3' },
     { label: 'Reports', to: '/authority/reports', icon: 'FileText' },
     { label: 'Audit Logs', to: '/authority/audit-logs', icon: 'ScrollText' },
+    { label: 'Notifications', to: '/authority/notifications', icon: 'Bell' },
   ],
   SUPER_ADMIN: [
     { label: 'Dashboard', to: '/admin', icon: 'LayoutDashboard' },
@@ -136,6 +138,7 @@ const navItems = {
     { label: 'Complaints', to: '/admin/complaints', icon: 'MessageSquare' },
     { label: 'Analytics', to: '/admin/analytics', icon: 'BarChart3' },
     { label: 'Audit Logs', to: '/admin/audit-logs', icon: 'ScrollText' },
+    { label: 'Notifications', to: '/admin/notifications', icon: 'Bell' },
     { label: 'Settings', to: '/admin/settings', icon: 'Settings' },
   ],
 };
@@ -160,9 +163,17 @@ const navLinkMobileClass = ({ isActive }) =>
   }`;
 
 function SidebarContent({ role, onClose, isMobile }) {
+  const navigate = useNavigate();
+  const logout = useAuthStore((state) => state.logout);
   const items = navItems[role] || [];
   const label = roleLabels[role] || role;
   const color = roleColors[role] || 'bg-neutral-100 text-neutral-700';
+
+  const handleLogout = async () => {
+    if (onClose) onClose();
+    await logout();
+    navigate('/login', { replace: true });
+  };
 
   return (
     <div className="flex flex-col h-full">
@@ -215,7 +226,7 @@ function SidebarContent({ role, onClose, isMobile }) {
       {/* Logout */}
       <div className="p-3 border-t border-neutral-200 dark:border-neutral-700">
         <button
-          onClick={() => {/* handled by parent */}}
+          onClick={handleLogout}
           className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 transition-colors"
         >
           <LogOut className="h-4.5 w-4.5 shrink-0" />

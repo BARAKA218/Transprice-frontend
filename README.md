@@ -1,16 +1,69 @@
-# React + Vite
+# TransPrice
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+TransPrice is a React/Vite and Node/Express/MySQL platform for transparent transport routes and fare information in Rwanda.
 
-Currently, two official plugins are available:
+## Requirements
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+- Node.js 20+
+- MySQL 8+
+- Google Maps API key for the browser map experience
+- Optional AI provider API key
 
-## React Compiler
+## Frontend
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+```bash
+npm install
+cp .env.example .env
+npm run dev
+```
 
-## Expanding the ESLint configuration
+Frontend scripts:
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
+```bash
+npm run build
+npm run lint
+npm run preview
+```
+
+Set `VITE_API_URL=http://localhost:5000/api` and `VITE_GOOGLE_MAPS_API_KEY` in `.env`.
+
+## Backend
+
+```bash
+cd backend
+npm install
+cp .env.example .env
+npm run setup:db
+npm run seed
+npm run init:admin
+npm run dev
+```
+
+The API listens on `http://localhost:5000` by default.
+
+## Database setup
+
+Create a MySQL database and application user, then configure `backend/.env`:
+
+```sql
+CREATE DATABASE transprice CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
+CREATE USER 'transprice'@'localhost' IDENTIFIED BY 'change_me_strong_password';
+GRANT ALL PRIVILEGES ON transprice.* TO 'transprice'@'localhost';
+FLUSH PRIVILEGES;
+```
+
+Run `npm run setup:db` to initialize the schema, `npm run seed` for sample operational data, and `npm run init:admin` to create the first super administrator securely.
+
+Do not commit real passwords or API keys.
+
+## Google Maps
+
+Enable Maps JavaScript API, Places API, and Directions API in Google Cloud. Create a browser-restricted API key for the frontend and restrict it to the frontend origins and required APIs. Route markers use saved database coordinates; road paths are calculated from Google Directions and are not represented as verified official geometry.
+
+## Production
+
+- Set strong `JWT_SECRET`, database credentials, CORS origins, and `NODE_ENV=production`.
+- Configure `FRONTEND_URL` and `ALLOWED_ORIGINS`.
+- Set `AI_API_KEY` only on the backend to enable the AI provider.
+- Use HTTPS and secure secret management.
+- Run `npm run build` in the frontend and `npm start` in the backend.

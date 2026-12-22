@@ -1,0 +1,10 @@
+import { Router } from 'express';
+import { authenticate, authorize, optionalAuthenticate } from '../middleware/auth.js';
+import * as c from '../controllers/cooperativeController.js';
+const router = Router();
+const MANAGEMENT_ROLES = ['COOPERATIVE_ADMIN', 'ADMIN', 'SUPER_ADMIN', 'AUTHORITY'];
+router.get('/', optionalAuthenticate, c.list);
+router.get('/:id', optionalAuthenticate, c.get);
+router.post('/', authenticate, authorize(...MANAGEMENT_ROLES), c.create);
+router.put('/:id', authenticate, authorize(...MANAGEMENT_ROLES), c.update);
+export default router;

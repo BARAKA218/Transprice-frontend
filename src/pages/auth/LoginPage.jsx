@@ -60,7 +60,8 @@ export default function LoginPage() {
         localStorage.removeItem('tp_remember_password');
       }
       const result = await login(data.email, data.password);
-      const role = result?.user?.role;
+      if (!result?.success) return;
+      const role = result.user?.role;
       navigate(ROLE_REDIRECT[role] || ROLE_REDIRECT.PASSENGER);
     } catch (err) {
       // error is set in store

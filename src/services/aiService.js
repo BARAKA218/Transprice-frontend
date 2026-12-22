@@ -12,8 +12,9 @@
 import { mockFares, mockRoutes, mockFuelPrices, mockCooperatives } from '../data/mockData';
 import { formatCurrency, getTransportTypeLabel } from '../utils/helpers';
 
-const AI_ENDPOINT = '/api/ai/chat';
-const USE_MOCK_FALLBACK = true;
+const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
+const AI_ENDPOINT = `${API_BASE}/ai/chat`;
+const USE_MOCK_FALLBACK = false;
 
 const delay = (ms = 500) => new Promise((r) => setTimeout(r, ms));
 
@@ -215,8 +216,7 @@ export async function sendMessage({ prompt, messages = [], context = {} }) {
       sources: data.sources || [],
     };
   } catch (err) {
-    console.warn('[aiService] Backend unavailable, using development mock:', err.message);
-    await delay(550);
-    return buildMockReply(prompt, context);
+    console.warn('[aiService] Backend unavailable:', err.message);
+    return { text: 'I could not reach the AI service. Please check your connection and try again.', sources: [] };
   }
 }

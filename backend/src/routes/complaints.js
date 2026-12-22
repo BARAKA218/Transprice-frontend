@@ -1,0 +1,12 @@
+import { Router } from 'express';
+import { authenticate, authorize } from '../middleware/auth.js';
+import * as c from '../controllers/complaintController.js';
+const router = Router();
+const ADMIN = ['ADMIN', 'SUPER_ADMIN', 'AUTHORITY'];
+router.get('/', authenticate, c.list);
+router.get('/:id', authenticate, c.get);
+router.post('/', authenticate, c.create);
+router.put('/:id', authenticate, c.update);
+router.delete('/:id', authenticate, authorize(...ADMIN), c.remove);
+router.post('/:id/respond', authenticate, authorize(...ADMIN), c.respond);
+export default router;

@@ -17,6 +17,7 @@ import HelpPage from './pages/public/HelpPage';
 import AboutPage from './pages/public/AboutPage';
 import ContactPage from './pages/public/ContactPage';
 import TransparencyPage from './pages/public/TransparencyPage';
+import LegalPage from './pages/public/LegalPage';
 
 // Auth pages
 import LoginPage from './pages/auth/LoginPage';
@@ -124,6 +125,8 @@ export default function App() {
           <Route path="/about" element={<AboutPage />} />
           <Route path="/contact" element={<ContactPage />} />
           <Route path="/transparency" element={<TransparencyPage />} />
+          <Route path="/privacy" element={<LegalPage kind="privacy" />} />
+          <Route path="/terms" element={<LegalPage kind="terms" />} />
         </Route>
 
         {/* Auth */}
@@ -189,6 +192,7 @@ export default function App() {
           <Route path="analytics" element={<AuthorityAnalyticsPage />} />
           <Route path="reports" element={<AuthorityReportsPage />} />
           <Route path="audit-logs" element={<AuthorityAuditLogsPage />} />
+          <Route path="notifications" element={<SharedNotificationsPage />} />
         </Route>
 
         {/* Admin */}
@@ -215,6 +219,7 @@ export default function App() {
           <Route path="complaints" element={<AdminComplaintsPage />} />
           <Route path="analytics" element={<AdminAnalyticsPage />} />
           <Route path="audit-logs" element={<AdminAuditLogsPage />} />
+          <Route path="notifications" element={<SharedNotificationsPage />} />
           <Route path="settings" element={<AdminSettingsPage />} />
         </Route>
 

@@ -15,7 +15,10 @@ export default function DashboardLayout({ role }) {
       />
 
       <div className="lg:pl-64">
-        <DashboardHeader onToggleSidebar={() => setSidebarOpen((v) => !v)} />
+        <DashboardHeader
+          role={role}
+          onToggleSidebar={() => setSidebarOpen((v) => !v)}
+        />
 
         <main className="p-4 lg:p-6">
           <Outlet />

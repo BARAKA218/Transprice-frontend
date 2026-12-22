@@ -58,7 +58,7 @@ export default function ReportsPage() {
   async function loadComplaints() {
     setLoading(true);
     try {
-      const data = await complaintService.getComplaints(user?.id);
+      const { data } = await complaintService.getComplaints({ userId: user?.id });
       setComplaints(data);
     } catch (err) {
       console.error(err);

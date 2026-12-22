@@ -26,7 +26,7 @@ export default function RoutesPage() {
   useEffect(() => {
     async function load() {
       try {
-        const data = await routeService.getRoutes();
+        const { data } = await routeService.getRoutes();
         setRoutes(data);
         setFilteredRoutes(data);
       } catch (err) {

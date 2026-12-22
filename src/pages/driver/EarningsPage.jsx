@@ -25,7 +25,7 @@ import EmptyState from '../../components/common/EmptyState';
 import ErrorState from '../../components/common/ErrorState';
 import { CardSkeleton, TableSkeleton, ChartSkeleton } from '../../components/common/LoadingSkeleton';
 import { userService, tripService } from '../../services/api';
-import { formatCurrency, formatDate } from '../../utils/helpers';
+import { formatCurrency, formatDate, downloadCsv } from '../../utils/helpers';
 
 const weeklyData = [
   { day: 'Mon', earned: 36000 },
@@ -91,7 +91,17 @@ export default function EarningsPage() {
   const latestTrips = trips.slice(0, 6);
 
   const handleExport = () => {
-    window.alert('Export functionality is not yet available. Reports will be downloadable soon.');
+    downloadCsv(
+      `transprice-earnings-${new Date().toISOString().slice(0, 10)}`,
+      paymentHistory,
+      [
+        { key: 'date', label: 'Date' },
+        { key: 'amount', label: 'Amount (RWF)' },
+        { key: 'method', label: 'Method' },
+        { key: 'status', label: 'Status' },
+        { key: 'ref', label: 'Reference' },
+      ]
+    );
   };
 
   if (error) {

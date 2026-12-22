@@ -22,7 +22,7 @@ export default function TripsPage() {
   useEffect(() => {
     async function load() {
       try {
-        const data = await tripService.getTrips({ userId: user?.id });
+        const { data } = await tripService.getTrips({ userId: user?.id });
         setTrips(data);
       } catch (err) {
         console.error(err);

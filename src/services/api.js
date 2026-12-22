@@ -1,1202 +1,380 @@
-import {
-  mockRoutes,
-  mockFares,
-  mockTransportUpdates,
-  mockFuelPrices,
-  mockSources,
-  mockResearchItems,
-  mockComplaints,
-  mockAuditLogs,
-  mockUsers,
-  mockDistricts,
-  mockSectors,
-  mockNotifications,
-  mockTrips,
-  mockVehicles,
-  mockDrivers,
-  mockProposals,
-  mockCooperatives,
-  mockMembers,
-} from '../data/mockData';
-import { searchInText } from '../utils/helpers';
-import {
-  buildFareResult,
-  searchSuggestions as engineSearchSuggestions,
-  getPopularRoutes as engineGetPopularRoutes,
-} from './searchService';
+import { http, apiError } from './http';
 
-// ─── Helpers ──────────────────────────────────────────────────────────────────
-const delay = (ms = 300) => new Promise((r) => setTimeout(r, ms));
-export const generateId = () => Math.random().toString(36).substr(2, 9);
-
-function paginate(items, page = 1, pageSize = 20) {
-  const total = items.length;
-  const totalPages = Math.max(1, Math.ceil(total / pageSize));
-  const safePage = Math.max(1, Math.min(page, totalPages));
-  const start = (safePage - 1) * pageSize;
-  return {
-    data: items.slice(start, start + pageSize),
-    total,
-    page: safePage,
-    pageSize,
-    totalPages,
-  };
-}
-
-function applyFilters(items, filters = {}) {
-  let result = [...items];
-
-  Object.entries(filters).forEach(([key, value]) => {
-    if (value === undefined || value === null || value === '') return;
-    if (key === 'search' || key === 'q') {
-      result = result.filter((item) =>
-        Object.values(item).some(
-          (v) => typeof v === 'string' && searchInText(value, v)
-        )
-      );
-    } else if (key === 'sortBy') {
-      // handled separately
-    } else if (key === 'sortOrder') {
-      // handled separately
-    } else if (Array.isArray(value) && value.length > 0) {
-      result = result.filter((item) => value.includes(item[key]));
-    } else if (typeof value === 'string') {
-      result = result.filter(
-        (item) =>
-          typeof item[key] === 'string' &&
-          item[key].toLowerCase().includes(value.toLowerCase())
-      );
-    }
+const qs = (params) => {
+  const p = new URLSearchParams();
+  Object.entries(params || {}).forEach(([k, v]) => {
+    if (v === undefined || v === null || v === '') return;
+    if (Array.isArray(v)) v.forEach((x) => p.append(k, x));
+    else p.append(k, v);
   });
-
-  const sortBy = filters.sortBy || 'createdAt';
-  const sortOrder = filters.sortOrder || 'desc';
-  result.sort((a, b) => {
-    const aVal = a[sortBy] || '';
-    const bVal = b[sortBy] || '';
-    if (sortOrder === 'asc') return aVal > bVal ? 1 : -1;
-    return aVal < bVal ? 1 : -1;
-  });
-
-  return result;
-}
-
-// ─── In-memory data stores (mutable copies) ──────────────────────────────────
-const stores = {
-  routes: [...mockRoutes],
-  fares: [...mockFares],
-  transportUpdates: [...mockTransportUpdates],
-  fuelPrices: [...mockFuelPrices],
-  sources: [...mockSources],
-  researchItems: [...mockResearchItems],
-  complaints: [...mockComplaints],
-  auditLogs: [...mockAuditLogs],
-  users: [...mockUsers],
-  notifications: [...mockNotifications],
-  trips: [...mockTrips],
-  vehicles: [...mockVehicles],
-  drivers: [...mockDrivers],
-  proposals: [...mockProposals],
-  cooperatives: [...mockCooperatives],
-  members: [...mockMembers],
+  const s = p.toString();
+  return s ? `?${s}` : '';
 };
 
-// ═══════════════════════════════════════════════════════════════════════════════
-// AUTH SERVICE
-// ═══════════════════════════════════════════════════════════════════════════════
+async function get(path, params) {
+  try {
+    const res = await http.get(path + qs(params));
+    return res.data;
+  } catch (e) { throw apiError(e); }
+}
+async function post(path, body) {
+  try {
+    const res = await http.post(path, body);
+    return res.data;
+  } catch (e) { throw apiError(e); }
+}
+async function put(path, body) {
+  try {
+    const res = await http.put(path, body);
+    return res.data;
+  } catch (e) { throw apiError(e); }
+}
+async function del(path) {
+  try {
+    const res = await http.delete(path);
+    return res.data;
+  } catch (e) { throw apiError(e); }
+}
+
+// Normalize a single-object response so both `obj.field` and `obj.data.field` work.
+function single(res) {
+  const body = res;
+  const e = body && body.data !== undefined && !Array.isArray(body.data) ? body.data : body;
+  if (e === null || e === undefined) return e;
+  if (typeof e !== 'object' || Array.isArray(e)) return e;
+  return Object.assign({}, e, { success: body?.success, data: e });
+}
+
+// ─── AUTH ──────────────────────────────────────────────────────────────────────
 export const authService = {
-  async login(email, _password) {
-    await delay(400);
-    const user = stores.users.find((u) => u.email === email);
-    if (user) {
-      const updated = { ...user, lastLoginAt: new Date().toISOString() };
-      const idx = stores.users.findIndex((u) => u.id === user.id);
-      stores.users[idx] = updated;
-      return { success: true, user: updated, token: `demo-token-${user.id}` };
-    }
-    const roleMap = {
-      passenger: 'PASSENGER',
-      driver: 'DRIVER',
-      cooperative: 'COOPERATIVE_ADMIN',
-      authority: 'AUTHORITY',
-      admin: 'SUPER_ADMIN',
-    };
-    const prefix = email.split('@')[0].toLowerCase();
-    const role = roleMap[prefix] || 'PASSENGER';
-    const newUser = {
-      id: generateId(),
-      email,
-      name: prefix.charAt(0).toUpperCase() + prefix.slice(1),
-      role,
-      avatar: null,
-      phone: '',
-      district: '',
-      sector: '',
-      isActive: true,
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-      lastLoginAt: new Date().toISOString(),
-    };
-    stores.users.push(newUser);
-    return { success: true, user: newUser, token: `demo-token-${newUser.id}` };
+  async login(email, password) {
+    const data = await post('/auth/login', { email, password });
+    if (data?.token) localStorage.setItem('transprice_token', data.token);
+    if (data?.user) localStorage.setItem('transprice_user', JSON.stringify(data.user));
+    return { success: true, user: data.user, token: data.token };
   },
-
   async register(data) {
-    await delay(400);
-    const existing = stores.users.find((u) => u.email === data.email);
-    if (existing) return { success: false, error: 'Email already registered' };
-    const newUser = {
-      id: generateId(),
-      email: data.email,
-      name: data.name,
-      role: data.role || 'PASSENGER',
-      avatar: null,
-      phone: data.phone || '',
-      district: data.district || '',
-      sector: data.sector || '',
-      isActive: true,
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-      lastLoginAt: new Date().toISOString(),
-    };
-    stores.users.push(newUser);
-    return { success: true, user: newUser, token: `demo-token-${newUser.id}` };
+    const res = await post('/auth/register', data);
+    if (res?.token) localStorage.setItem('transprice_token', res.token);
+    if (res?.user) localStorage.setItem('transprice_user', JSON.stringify(res.user));
+    return { success: true, user: res.user, token: res.token };
   },
-
   async logout() {
-    await delay(200);
+    try { await post('/auth/logout'); } catch { /* ignore */ }
+    localStorage.removeItem('transprice_token');
+    localStorage.removeItem('transprice_user');
     return { success: true };
   },
-
-  async getCurrentUser() {
-    await delay(100);
-    return null;
-  },
-
-  async forgotPassword(email) {
-    await delay(400);
-    return { success: true, message: 'Password reset email sent (demo)' };
-  },
-
-  async resetPassword(_token, _password) {
-    await delay(400);
-    return { success: true, message: 'Password reset successfully (demo)' };
-  },
-};
-
-// ═══════════════════════════════════════════════════════════════════════════════
-// FARE SERVICE
-// ═══════════════════════════════════════════════════════════════════════════════
-export const fareService = {
-  async getFares(filters = {}) {
-    await delay();
-    const filtered = applyFilters(stores.fares, filters);
-    return paginate(filtered, filters.page, filters.pageSize);
-  },
-
-  async getFare(id) {
-    await delay(200);
-    return stores.fares.find((f) => f.id === id) || null;
-  },
-
-  async createFare(data) {
-    await delay(400);
-    const fare = {
-      id: generateId(),
-      ...data,
-      currency: 'RWF',
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-    };
-    stores.fares.unshift(fare);
-    return fare;
-  },
-
-  async updateFare(id, data) {
-    await delay(400);
-    const idx = stores.fares.findIndex((f) => f.id === id);
-    if (idx === -1) return null;
-    stores.fares[idx] = { ...stores.fares[idx], ...data, updatedAt: new Date().toISOString() };
-    return stores.fares[idx];
-  },
-
-  async publishFare(id) {
-    await delay(400);
-    return this.updateFare(id, { status: 'PUBLISHED', verificationStatus: 'VERIFIED' });
-  },
-
-  async unpublishFare(id) {
-    await delay(400);
-    return this.updateFare(id, { status: 'VERIFIED' });
-  },
-
-  async archiveFare(id) {
-    await delay(400);
-    return this.updateFare(id, { status: 'ARCHIVED' });
-  },
-
-  async getFareHistory(routeId) {
-    await delay(300);
-    return stores.fares.filter((f) => f.routeId === routeId).sort((a, b) => a.effectiveDate > b.effectiveDate ? -1 : 1);
-  },
-
-  async searchFares(query) {
-    await delay(300);
-    if (typeof query === 'string') {
-      return stores.fares.filter((f) =>
-        searchInText(query, f.routeName) ||
-        searchInText(query, f.origin) ||
-        searchInText(query, f.destination) ||
-        searchInText(query, f.transportType)
-      );
-    }
-    const result = buildFareResult(query, { routes: stores.routes, fares: stores.fares });
-    return result.ok ? result.options : [];
-  },
-
-  async findFareResult({ origin, destination, transportType }) {
-    await delay(300);
-    return buildFareResult(
-      { origin, destination, transportType },
-      { routes: stores.routes, fares: stores.fares }
-    );
-  },
-
-  async getSearchSuggestions(query, limit = 6) {
-    await delay(120);
-    return engineSearchSuggestions(query, { routes: stores.routes, fares: stores.fares, limit });
-  },
-
-  async getPopularRoutes() {
-    await delay(100);
-    return engineGetPopularRoutes({ routes: stores.routes, fares: stores.fares });
-  },
-
-  async getRecentFares(limit = 5) {
-    await delay(200);
-    return stores.fares.slice(0, limit);
-  },
-};
-
-// ═══════════════════════════════════════════════════════════════════════════════
-// ROUTE SERVICE
-// ═══════════════════════════════════════════════════════════════════════════════
-export const routeService = {
-  async getRoutes(filters = {}) {
-    await delay();
-    const filtered = applyFilters(stores.routes, filters);
-    return paginate(filtered, filters.page, filters.pageSize);
-  },
-
-  async getRoute(id) {
-    await delay(200);
-    return stores.routes.find((r) => r.id === id) || null;
-  },
-
-  async createRoute(data) {
-    await delay(400);
-    const route = {
-      id: generateId(),
-      ...data,
-      status: 'ACTIVE',
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-    };
-    stores.routes.unshift(route);
-    return route;
-  },
-
-  async updateRoute(id, data) {
-    await delay(400);
-    const idx = stores.routes.findIndex((r) => r.id === id);
-    if (idx === -1) return null;
-    stores.routes[idx] = { ...stores.routes[idx], ...data, updatedAt: new Date().toISOString() };
-    return stores.routes[idx];
-  },
-
-  async archiveRoute(id) {
-    await delay(400);
-    return this.updateRoute(id, { status: 'ARCHIVED' });
-  },
-
-  async searchRoutes(query) {
-    await delay(300);
-    return stores.routes.filter((r) =>
-      searchInText(query, r.name) ||
-      searchInText(query, r.origin) ||
-      searchInText(query, r.destination) ||
-      searchInText(query, r.originDistrict) ||
-      searchInText(query, r.destinationDistrict)
-    );
-  },
-
-  async getRouteFares(routeId) {
-    await delay(300);
-    return stores.fares.filter((f) => f.routeId === routeId);
-  },
-};
-
-// ═══════════════════════════════════════════════════════════════════════════════
-// TRANSPORT UPDATE SERVICE
-// ═══════════════════════════════════════════════════════════════════════════════
-export const transportUpdateService = {
-  async getUpdates(filters = {}) {
-    await delay();
-    const filtered = applyFilters(stores.transportUpdates, filters);
-    return paginate(filtered, filters.page, filters.pageSize);
-  },
-
-  async getUpdate(id) {
-    await delay(200);
-    return stores.transportUpdates.find((u) => u.id === id) || null;
-  },
-
-  async createUpdate(data) {
-    await delay(400);
-    const update = {
-      id: generateId(),
-      ...data,
-      status: 'DRAFT',
-      createdAt: new Date().toISOString(),
-    };
-    stores.transportUpdates.unshift(update);
-    return update;
-  },
-
-  async updateUpdate(id, data) {
-    await delay(400);
-    const idx = stores.transportUpdates.findIndex((u) => u.id === id);
-    if (idx === -1) return null;
-    stores.transportUpdates[idx] = { ...stores.transportUpdates[idx], ...data };
-    return stores.transportUpdates[idx];
-  },
-
-  async publishUpdate(id) {
-    await delay(400);
-    return this.updateUpdate(id, { status: 'PUBLISHED' });
-  },
-
-  async unpublishUpdate(id) {
-    await delay(400);
-    return this.updateUpdate(id, { status: 'DRAFT' });
-  },
-};
-
-// ═══════════════════════════════════════════════════════════════════════════════
-// FUEL PRICE SERVICE
-// ═══════════════════════════════════════════════════════════════════════════════
-export const fuelPriceService = {
-  async getFuelPrices(filters = {}) {
-    await delay();
-    const filtered = applyFilters(stores.fuelPrices, filters);
-    return paginate(filtered, filters.page, filters.pageSize);
-  },
-
-  async getFuelPrice(id) {
-    await delay(200);
-    return stores.fuelPrices.find((f) => f.id === id) || null;
-  },
-
-  async createFuelPrice(data) {
-    await delay(400);
-    const fuelPrice = {
-      id: generateId(),
-      ...data,
-      currency: 'RWF',
-      createdAt: new Date().toISOString(),
-    };
-    stores.fuelPrices.unshift(fuelPrice);
-    return fuelPrice;
-  },
-
-  async updateFuelPrice(id, data) {
-    await delay(400);
-    const idx = stores.fuelPrices.findIndex((f) => f.id === id);
-    if (idx === -1) return null;
-    stores.fuelPrices[idx] = { ...stores.fuelPrices[idx], ...data };
-    return stores.fuelPrices[idx];
-  },
-
-  async getCurrentFuelPrices() {
-    await delay(200);
-    return stores.fuelPrices.filter((f) => f.status === 'ACTIVE');
-  },
-};
-
-// ═══════════════════════════════════════════════════════════════════════════════
-// SOURCE SERVICE
-// ═══════════════════════════════════════════════════════════════════════════════
-export const sourceService = {
-  async getSources(filters = {}) {
-    await delay();
-    const filtered = applyFilters(stores.sources, filters);
-    return paginate(filtered, filters.page, filters.pageSize);
-  },
-
-  async getSource(id) {
-    await delay(200);
-    return stores.sources.find((s) => s.id === id) || null;
-  },
-
-  async createSource(data) {
-    await delay(400);
-    const source = {
-      id: generateId(),
-      ...data,
-      status: 'PENDING_REVIEW',
-      createdAt: new Date().toISOString(),
-    };
-    stores.sources.unshift(source);
-    return source;
-  },
-
-  async updateSource(id, data) {
-    await delay(400);
-    const idx = stores.sources.findIndex((s) => s.id === id);
-    if (idx === -1) return null;
-    stores.sources[idx] = { ...stores.sources[idx], ...data };
-    return stores.sources[idx];
-  },
-
-  async getSourceHealth(id) {
-    await delay(500);
-    const source = stores.sources.find((s) => s.id === id);
-    if (!source) return null;
-    const items = stores.researchItems.filter((r) => r.sourceId === id);
-    return {
-      sourceId: id,
-      totalDiscoveries: items.length,
-      verified: items.filter((r) => r.status === 'PUBLISHED' || r.status === 'APPROVED').length,
-      rejected: items.filter((r) => r.status === 'REJECTED').length,
-      pending: items.filter((r) => r.status === 'NEW' || r.status === 'PENDING_VERIFICATION').length,
-      lastChecked: source.lastChecked,
-      reliabilityLevel: source.reliabilityLevel,
-    };
-  },
-};
-
-// ═══════════════════════════════════════════════════════════════════════════════
-// RESEARCH SERVICE
-// ═══════════════════════════════════════════════════════════════════════════════
-export const researchService = {
-  async getDiscoveries(filters = {}) {
-    await delay();
-    const filtered = applyFilters(stores.researchItems, filters);
-    return paginate(filtered, filters.page, filters.pageSize);
-  },
-
-  async getDiscovery(id) {
-    await delay(200);
-    return stores.researchItems.find((r) => r.id === id) || null;
-  },
-
-  async verifyDiscovery(id, data) {
-    await delay(400);
-    const idx = stores.researchItems.findIndex((r) => r.id === id);
-    if (idx === -1) return null;
-    stores.researchItems[idx] = {
-      ...stores.researchItems[idx],
-      status: 'PENDING_VERIFICATION',
-      adminNotes: data.adminNotes || stores.researchItems[idx].adminNotes,
-    };
-    return stores.researchItems[idx];
-  },
-
-  async rejectDiscovery(id, data) {
-    await delay(400);
-    const idx = stores.researchItems.findIndex((r) => r.id === id);
-    if (idx === -1) return null;
-    stores.researchItems[idx] = {
-      ...stores.researchItems[idx],
-      status: 'REJECTED',
-      adminNotes: data.adminNotes || 'Rejected by admin',
-      verifiedBy: data.verifiedBy || 'admin',
-      verifiedAt: new Date().toISOString(),
-    };
-    return stores.researchItems[idx];
-  },
-
-  async approveDiscovery(id) {
-    await delay(400);
-    const idx = stores.researchItems.findIndex((r) => r.id === id);
-    if (idx === -1) return null;
-    stores.researchItems[idx] = {
-      ...stores.researchItems[idx],
-      status: 'APPROVED',
-      verifiedAt: new Date().toISOString(),
-    };
-    return stores.researchItems[idx];
-  },
-
-  async publishDiscovery(id) {
-    await delay(400);
-    const idx = stores.researchItems.findIndex((r) => r.id === id);
-    if (idx === -1) return null;
-    stores.researchItems[idx] = {
-      ...stores.researchItems[idx],
-      status: 'PUBLISHED',
-      publishedAt: new Date().toISOString(),
-    };
-    return stores.researchItems[idx];
-  },
-
-  async importDiscovery(id) {
-    await delay(500);
-    const item = stores.researchItems.find((r) => r.id === id);
-    if (!item) return null;
-    if (item.type === 'fare' && item.routeName && item.newFare) {
-      const fare = {
-        id: generateId(),
-        routeId: '',
-        routeName: item.routeName,
-        origin: item.routeName.split('→')[0]?.trim() || '',
-        destination: item.routeName.split('→')[1]?.trim() || '',
-        transportType: item.transportType || 'bus',
-        fare: item.newFare,
-        currency: 'RWF',
-        district: '',
-        sector: '',
-        effectiveDate: new Date().toISOString().split('T')[0],
-        source: item.sourceName,
-        sourceDate: item.discoveryDate,
-        verificationStatus: 'VERIFIED',
-        status: 'PUBLISHED',
-        notes: `Imported from research item ${item.id}`,
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-        updatedBy: 'system',
-      };
-      stores.fares.unshift(fare);
-      return { success: true, fare };
-    }
-    return { success: false, error: 'Unable to auto-import this discovery' };
-  },
-};
-
-// ═══════════════════════════════════════════════════════════════════════════════
-// COMPLAINT SERVICE
-// ═══════════════════════════════════════════════════════════════════════════════
-export const complaintService = {
-  async getComplaints(filters = {}) {
-    await delay();
-    const filtered = applyFilters(stores.complaints, filters);
-    return paginate(filtered, filters.page, filters.pageSize);
-  },
-
-  async getComplaint(id) {
-    await delay(200);
-    return stores.complaints.find((c) => c.id === id) || null;
-  },
-
-  async createComplaint(data) {
-    await delay(400);
-    const complaint = {
-      id: generateId(),
-      ...data,
-      status: 'OPEN',
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-    };
-    stores.complaints.unshift(complaint);
-    return complaint;
-  },
-
-  async updateComplaint(id, data) {
-    await delay(400);
-    const idx = stores.complaints.findIndex((c) => c.id === id);
-    if (idx === -1) return null;
-    stores.complaints[idx] = { ...stores.complaints[idx], ...data, updatedAt: new Date().toISOString() };
-    return stores.complaints[idx];
-  },
-};
-
-// ═══════════════════════════════════════════════════════════════════════════════
-// USER SERVICE
-// ═══════════════════════════════════════════════════════════════════════════════
-export const userService = {
-  async getUsers(filters = {}) {
-    await delay();
-    const filtered = applyFilters(stores.users, filters);
-    return paginate(filtered, filters.page, filters.pageSize);
-  },
-
-  async getUser(id) {
-    await delay(200);
-    return stores.users.find((u) => u.id === id) || null;
-  },
-
-  async createUser(data) {
-    await delay(400);
-    const user = {
-      id: generateId(),
-      ...data,
-      isActive: true,
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-    };
-    stores.users.push(user);
+  async updateProfile(data) {
+    const res = await put('/auth/profile', data);
+    const user = single(res);
+    if (user) localStorage.setItem('transprice_user', JSON.stringify(user));
     return user;
   },
-
-  async updateUser(id, data) {
-    await delay(400);
-    const idx = stores.users.findIndex((u) => u.id === id);
-    if (idx === -1) return null;
-    stores.users[idx] = { ...stores.users[idx], ...data, updatedAt: new Date().toISOString() };
-    return stores.users[idx];
+  async changePassword(currentPassword, newPassword) {
+    const res = await post('/auth/change-password', { currentPassword, newPassword });
+    return single(res);
   },
-
-  async getUserStats() {
-    await delay(300);
-    const total = stores.users.length;
-    const byRole = {};
-    stores.users.forEach((u) => {
-      byRole[u.role] = (byRole[u.role] || 0) + 1;
-    });
-    return { total, byRole };
+  async getCurrentUser() {
+    try {
+      const res = await get('/auth/me');
+      return single(res);
+    } catch { return null; }
   },
-
-  async getCurrentDriver() {
-    await delay(300);
-    const driver = stores.users.find((u) => u.role === 'DRIVER') || stores.users[3];
-    const vehicle = stores.vehicles.find((v) => v.driverId === driver?.id) || stores.vehicles[0];
-    const weekTrips = stores.trips.filter((t) => t.status === 'COMPLETED').slice(0, 7);
-    return {
-      success: true,
-      data: {
-        id: driver?.id || 'u04',
-        name: driver?.name || 'Driver One',
-        email: driver?.email || 'driver@example.com',
-        phone: driver?.phone || '+250788000004',
-        licenseNumber: 'DL-2024-001',
-        rating: 4.8,
-        vehicle,
-        earnings: {
-          today: weekTrips.length > 0 ? weekTrips[0].earnings : 24000,
-          week: weekTrips.reduce((sum, t) => sum + (t.earnings || 0), 0),
-        },
-      },
-    };
+  async forgotPassword(email) {
+    const res = await post('/auth/forgot-password', { email });
+    return single(res);
+  },
+  async resetPassword(token, password) {
+    const res = await post('/auth/reset-password', { token, password });
+    return single(res);
   },
 };
 
-// ═══════════════════════════════════════════════════════════════════════════════
-// ANALYTICS SERVICE
-// ═══════════════════════════════════════════════════════════════════════════════
+// ─── FARES ─────────────────────────────────────────────────────────────────────
+export const fareService = {
+  async getFares(filters = {}) { return get('/fares', filters); },
+  async getFare(id) { const res = await get(`/fares/${id}`); return single(res); },
+  async createFare(data) { const res = await post('/fares', data); return single(res); },
+  async updateFare(id, data) { const res = await put(`/fares/${id}`, data); return single(res); },
+  async publishFare(id) { const res = await post(`/fares/${id}/publish`); return single(res); },
+  async unpublishFare(id) { const res = await post(`/fares/${id}/unpublish`); return single(res); },
+  async archiveFare(id) { const res = await post(`/fares/${id}/archive`); return single(res); },
+  async getFareHistory(routeId) {
+    if (routeId) { const res = await get(`/fares/history/${routeId}`); return res?.data || res || []; }
+    const res = await get('/fares/history'); return res?.data || res || [];
+  },
+  async getAllFareHistory() { const res = await get('/fares/history'); return res?.data || res || []; },
+  async searchFares(query) {
+    if (typeof query === 'string') {
+      const res = await get('/fares/search', { q: query });
+      return res?.data || res || [];
+    }
+    const res = await get('/fares/find', query || {});
+    const data = res?.data || res;
+    return data?.fares || data || [];
+  },
+  async findFareResult({ origin, destination, transportType }) {
+    const res = await get('/fares/find', { origin, destination, transportType });
+    const data = res?.data || res;
+    if (!data?.fares) return data || { ok: false };
+    const { buildFareResult } = await import('./searchService');
+    return buildFareResult({ origin, destination, transportType }, data);
+  },
+  async getSearchSuggestions(query, limit = 6) {
+    try { const res = await get('/fares/suggestions', { q: query, limit }); return res?.data || res || []; }
+    catch { return []; }
+  },
+  async getPopularRoutes() {
+    try { const res = await get('/fares/popular'); return res?.data || res || []; }
+    catch { return []; }
+  },
+  async getRecentFares(limit = 5) {
+    try { const res = await get('/fares/recent', { limit }); return res?.data || res || []; }
+    catch { return []; }
+  },
+  getAll(filters = {}) { return this.getFares(filters); },
+  getById(id) { return this.getFare(id); },
+  create(data) { return this.createFare(data); },
+  update(id, data) { return this.updateFare(id, data); },
+  delete(id) { return this.archiveFare(id); },
+};
+
+// ─── ROUTES ───────────────────────────────────────────────────────────────────
+export const routeService = {
+  async getRoutes(filters = {}) { return get('/routes', filters); },
+  async getRoute(id) { const res = await get(`/routes/${id}`); return single(res); },
+  async createRoute(data) { const res = await post('/routes', data); return single(res); },
+  async updateRoute(id, data) { const res = await put(`/routes/${id}`, data); return single(res); },
+  async archiveRoute(id) {
+    try { const res = await post(`/routes/${id}/archive`); return single(res); }
+    catch { return this.updateRoute(id, { status: 'ARCHIVED' }); }
+  },
+  async searchRoutes(query) {
+    const res = await get('/routes/search', { q: query });
+    return res?.data || res || [];
+  },
+  async getRouteFares(routeId) {
+    const res = await get(`/routes/${routeId}/fares`);
+    return res?.data || res || [];
+  },
+  getAll(filters = {}) { return this.getRoutes(filters); },
+  getById(id) { return this.getRoute(id); },
+  create(data) { return this.createRoute(data); },
+  update(id, data) { return this.updateRoute(id, data); },
+  delete(id) { return this.archiveRoute(id); },
+};
+
+// ─── TRANSPORT UPDATES ────────────────────────────────────────────────────────
+export const transportUpdateService = {
+  async getUpdates(filters = {}) { return get('/transport-updates', filters); },
+  async getUpdate(id) { const res = await get(`/transport-updates/${id}`); return single(res); },
+  async createUpdate(data) { const res = await post('/transport-updates', data); return single(res); },
+  async updateUpdate(id, data) { const res = await put(`/transport-updates/${id}`, data); return single(res); },
+  async publishUpdate(id) { const res = await post(`/transport-updates/${id}/publish`); return single(res); },
+  async unpublishUpdate(id) { const res = await post(`/transport-updates/${id}/unpublish`); return single(res); },
+  async delete(id) { const res = await del(`/transport-updates/${id}`); return res?.data || res; },
+  getAll(filters = {}) { return this.getUpdates(filters); },
+  getById(id) { return this.getUpdate(id); },
+  create(data) { return this.createUpdate(data); },
+  update(id, data) { return this.updateUpdate(id, data); },
+};
+
+// ─── FUEL PRICES ──────────────────────────────────────────────────────────────
+export const fuelPriceService = {
+  async getFuelPrices(filters = {}) { return get('/fuel-prices', filters); },
+  async getFuelPrice(id) { const res = await get(`/fuel-prices/${id}`); return single(res); },
+  async createFuelPrice(data) { const res = await post('/fuel-prices', data); return single(res); },
+  async updateFuelPrice(id, data) { const res = await put(`/fuel-prices/${id}`, data); return single(res); },
+  async getCurrentFuelPrices() { const res = await get('/fuel-prices/current'); return res?.data || res || []; },
+  async delete(id) { const res = await del(`/fuel-prices/${id}`); return res?.data || res; },
+  getAll(filters = {}) { return this.getFuelPrices(filters); },
+  getById(id) { return this.getFuelPrice(id); },
+  create(data) { return this.createFuelPrice(data); },
+  update(id, data) { return this.updateFuelPrice(id, data); },
+};
+
+// ─── SOURCES ──────────────────────────────────────────────────────────────────
+export const sourceService = {
+  async getSources(filters = {}) { return get('/sources', filters); },
+  async getSource(id) { const res = await get(`/sources/${id}`); return single(res); },
+  async createSource(data) { const res = await post('/sources', data); return single(res); },
+  async updateSource(id, data) { const res = await put(`/sources/${id}`, data); return single(res); },
+  async getSourceHealth(id) { const res = await get(`/sources/${id}/health`); return single(res); },
+  async delete(id) { const res = await del(`/sources/${id}`); return res?.data || res; },
+  getAll(filters = {}) { return this.getSources(filters); },
+  getById(id) { return this.getSource(id); },
+  create(data) { return this.createSource(data); },
+  update(id, data) { return this.updateSource(id, data); },
+};
+
+// ─── RESEARCH ─────────────────────────────────────────────────────────────────
+export const researchService = {
+  async getDiscoveries(filters = {}) { return get('/research', filters); },
+  async getDiscovery(id) { const res = await get(`/research/${id}`); return single(res); },
+  async verifyDiscovery(id, data) { const res = await post(`/research/${id}/verify`, data || {}); return single(res); },
+  async rejectDiscovery(id, data) { const res = await post(`/research/${id}/reject`, data || {}); return single(res); },
+  async approveDiscovery(id) { const res = await post(`/research/${id}/approve`); return single(res); },
+  async publishDiscovery(id) { const res = await post(`/research/${id}/publish`); return single(res); },
+  async importDiscovery(id) { const res = await post(`/research/${id}/import`); return res?.data || res; },
+  async updateDiscovery(id, data) { const res = await put(`/research/${id}`, data || {}); return single(res); },
+  getAll(filters = {}) { return this.getDiscoveries(filters); },
+  getById(id) { return this.getDiscovery(id); },
+  update(id, data) { return this.updateDiscovery(id, data); },
+};
+
+// ─── COMPLAINTS ───────────────────────────────────────────────────────────────
+export const complaintService = {
+  async getComplaints(filters = {}) { return get('/complaints', filters); },
+  async getComplaint(id) { const res = await get(`/complaints/${id}`); return single(res); },
+  async createComplaint(data) { const res = await post('/complaints', data); return single(res); },
+  async updateComplaint(id, data) { const res = await put(`/complaints/${id}`, data); return single(res); },
+  async respondToComplaint(id, response) { const res = await post(`/complaints/${id}/respond`, { response }); return single(res); },
+  async delete(id) { const res = await del(`/complaints/${id}`); return res?.data || res; },
+  getAll(filters = {}) { return this.getComplaints(filters); },
+  getById(id) { return this.getComplaint(id); },
+  update(id, data) { return this.updateComplaint(id, data); },
+};
+
+// ─── USERS ────────────────────────────────────────────────────────────────────
+export const userService = {
+  async getUsers(filters = {}) { return get('/users', filters); },
+  async getUser(id) { const res = await get(`/users/${id}`); return single(res); },
+  async createUser(data) { const res = await post('/users', data); return single(res); },
+  async updateUser(id, data) { const res = await put(`/users/${id}`, data); return single(res); },
+  async getUserStats() { const res = await get('/users/stats'); return single(res); },
+  async updateProfile(id, data) { const res = await put(`/users/${id}`, data); return { success: true, data: single(res) }; },
+  async deleteUser(id) { const res = await del(`/users/${id}`); return res?.data || res; },
+  async getCurrentDriver() { const res = await get('/users/current-driver'); return res; },
+  getAll(filters = {}) { return this.getUsers(filters); },
+  getById(id) { return this.getUser(id); },
+  create(data) { return this.createUser(data); },
+  update(id, data) { return this.updateUser(id, data); },
+  delete(id) { return this.deleteUser(id); },
+};
+
+// ─── ANALYTICS ────────────────────────────────────────────────────────────────
 export const analyticsService = {
-  async getDashboardStats() {
-    await delay(400);
-    const publishedFares = stores.fares.filter((f) => f.status === 'PUBLISHED');
-    const avgFare =
-      publishedFares.length > 0
-        ? Math.round(publishedFares.reduce((sum, f) => sum + f.fare, 0) / publishedFares.length)
-        : 0;
-
-    const fareByTransportType = {};
-    publishedFares.forEach((f) => {
-      fareByTransportType[f.transportType] = (fareByTransportType[f.transportType] || 0) + 1;
-    });
-
-    const fareByDistrict = {};
-    publishedFares.forEach((f) => {
-      if (f.district) fareByDistrict[f.district] = (fareByDistrict[f.district] || 0) + 1;
-    });
-
-    return {
-      totalFares: stores.fares.length,
-      publishedFares: publishedFares.length,
-      totalRoutes: stores.routes.length,
-      totalUsers: stores.users.length,
-      totalComplaints: stores.complaints.length,
-      openComplaints: stores.complaints.filter((c) => c.status === 'OPEN' || c.status === 'IN_PROGRESS').length,
-      pendingResearch: stores.researchItems.filter((r) => r.status === 'NEW' || r.status === 'PENDING_VERIFICATION').length,
-      activeSources: stores.sources.filter((s) => s.status === 'ACTIVE').length,
-      avgFareRwf: avgFare,
-      fareByTransportType,
-      fareByDistrict,
-    };
-  },
-
-  async getFareTrends() {
-    await delay(300);
-    const months = {};
-    stores.fares.forEach((f) => {
-      const d = new Date(f.effectiveDate || f.createdAt);
-      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-      if (!months[key]) months[key] = { count: 0, totalFare: 0 };
-      months[key].count += 1;
-      months[key].totalFare += f.fare;
-    });
-    return Object.entries(months)
-      .map(([month, data]) => ({
-        month,
-        count: data.count,
-        avgFare: Math.round(data.totalFare / data.count),
-      }))
-      .sort((a, b) => a.month.localeCompare(b.month));
-  },
-
-  async getRouteActivity() {
-    await delay(300);
-    const routeCounts = {};
-    stores.fares.forEach((f) => {
-      if (f.routeName) {
-        routeCounts[f.routeName] = (routeCounts[f.routeName] || 0) + 1;
-      }
-    });
-    return Object.entries(routeCounts)
-      .map(([route, count]) => ({ route, count }))
-      .sort((a, b) => b.count - a.count);
-  },
-
-  async getComplaintStats() {
-    await delay(300);
-    const byStatus = {};
-    const byCategory = {};
-    stores.complaints.forEach((c) => {
-      byStatus[c.status] = (byStatus[c.status] || 0) + 1;
-      byCategory[c.category] = (byCategory[c.category] || 0) + 1;
-    });
-    return { byStatus, byCategory, total: stores.complaints.length };
-  },
-
-  async getResearchStats() {
-    await delay(300);
-    const byStatus = {};
-    const byType = {};
-    stores.researchItems.forEach((r) => {
-      byStatus[r.status] = (byStatus[r.status] || 0) + 1;
-      byType[r.type] = (byType[r.type] || 0) + 1;
-    });
-    return { byStatus, byType, total: stores.researchItems.length };
-  },
-
-  async getSourceActivity() {
-    await delay(300);
-    return stores.sources.map((s) => {
-      const discoveries = stores.researchItems.filter((r) => r.sourceId === s.id);
-      return {
-        sourceId: s.id,
-        sourceName: s.name,
-        totalDiscoveries: discoveries.length,
-        reliability: s.reliabilityLevel,
-        status: s.status,
-      };
-    });
-  },
-
-  async getDistrictActivity() {
-    await delay(300);
-    const districtFares = {};
-    stores.fares.forEach((f) => {
-      const d = f.district || 'Unknown';
-      districtFares[d] = (districtFares[d] || 0) + 1;
-    });
-    return Object.entries(districtFares)
-      .map(([district, count]) => ({ district, count }))
-      .sort((a, b) => b.count - a.count);
-  },
-
-  async getTransportUsage() {
-    await delay(300);
-    const typeCounts = {};
-    stores.fares.forEach((f) => {
-      typeCounts[f.transportType] = (typeCounts[f.transportType] || 0) + 1;
-    });
-    return Object.entries(typeCounts)
-      .map(([type, count]) => ({ type, count }))
-      .sort((a, b) => b.count - a.count);
-  },
-
-  async getRecentActivity() {
-    await delay(300);
-    return [...stores.auditLogs]
-      .sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1))
-      .slice(0, 10);
-  },
+  async getDashboardStats() { const res = await get('/analytics/dashboard'); return single(res); },
+  async getFareTrends() { const res = await get('/analytics/fare-trends'); return res?.data || res || []; },
+  async getRouteActivity() { const res = await get('/analytics/route-activity'); return res?.data || res || []; },
+  async getComplaintStats() { const res = await get('/analytics/complaint-stats'); return single(res); },
+  async getResearchStats() { const res = await get('/analytics/research-stats'); return single(res); },
+  async getSourceActivity() { const res = await get('/analytics/source-activity'); return res?.data || res || []; },
+  async getDistrictActivity() { const res = await get('/analytics/district-activity'); return res?.data || res || []; },
+  async getTransportUsage() { const res = await get('/analytics/transport-usage'); return res?.data || res || []; },
+  async getRoutePopularity() { const res = await get('/analytics/route-popularity'); return res?.data || res; },
+  async getComplaintTrends() { const res = await get('/analytics/complaint-trends'); return res?.data || res; },
+  async getRecentActivity() { const res = await get('/analytics/recent-activity'); return res?.data || res || []; },
 };
 
-// ═══════════════════════════════════════════════════════════════════════════════
-// NOTIFICATION SERVICE
-// ═══════════════════════════════════════════════════════════════════════════════
+// ─── NOTIFICATIONS ────────────────────────────────────────────────────────────
 export const notificationService = {
-  async getNotifications(filters = {}) {
-    await delay(200);
-    const filtered = applyFilters(stores.notifications, filters);
-    return paginate(filtered, filters.page, filters.pageSize);
-  },
-
-  async markAsRead(id) {
-    await delay(100);
-    const idx = stores.notifications.findIndex((n) => n.id === id);
-    if (idx === -1) return null;
-    stores.notifications[idx] = { ...stores.notifications[idx], isRead: true };
-    return stores.notifications[idx];
-  },
-
-  async markAllAsRead() {
-    await delay(200);
-    stores.notifications = stores.notifications.map((n) => ({ ...n, isRead: true }));
-    return { success: true };
-  },
-
+  async getNotifications(filters = {}) { return get('/notifications', filters); },
+  async markAsRead(id) { const res = await put(`/notifications/${id}/read`); return single(res); },
+  async markAllAsRead() { const res = await put('/notifications/read-all'); return res?.data || res || { success: true }; },
   async getUnreadCount() {
-    await delay(100);
-    return stores.notifications.filter((n) => !n.isRead).length;
+    try {
+      const res = await get('/notifications/unread-count');
+      const d = res?.data ?? res;
+      return typeof d === 'number' ? d : (d?.count ?? 0);
+    } catch { return 0; }
   },
 };
 
-// ═══════════════════════════════════════════════════════════════════════════════
-// AUDIT LOG SERVICE
-// ═══════════════════════════════════════════════════════════════════════════════
+// ─── AUDIT LOGS ───────────────────────────────────────────────────────────────
 export const auditLogService = {
-  async getAuditLogs(filters = {}) {
-    await delay();
-    const filtered = applyFilters(stores.auditLogs, filters);
-    return paginate(filtered, filters.page, filters.pageSize);
-  },
-
-  async getAuditLog(id) {
-    await delay(200);
-    return stores.auditLogs.find((a) => a.id === id) || null;
-  },
+  async getAuditLogs(filters = {}) { return get('/audit-logs', filters); },
+  async getAuditLog(id) { const res = await get(`/audit-logs/${id}`); return single(res); },
+  getAll(filters = {}) { return this.getAuditLogs(filters); },
+  getById(id) { return this.getAuditLog(id); },
 };
+export const auditService = auditLogService;
 
-// ═══════════════════════════════════════════════════════════════════════════════
-// DISTRICT & SECTOR SERVICE
-// ═══════════════════════════════════════════════════════════════════════════════
+// ─── LOCATIONS ────────────────────────────────────────────────────────────────
 export const locationService = {
   async getDistricts() {
-    await delay(200);
-    return mockDistricts;
+    try { const res = await get('/locations/districts'); return res?.data || res || []; }
+    catch { return []; }
   },
-
   async getSectors(districtId) {
-    await delay(200);
-    if (districtId) return mockSectors.filter((s) => s.districtId === districtId);
-    return mockSectors;
+    try { const res = await get('/locations/sectors', districtId ? { districtId } : {}); return res?.data || res || []; }
+    catch { return []; }
   },
 };
 
-// ═══════════════════════════════════════════════════════════════════════════════
-// TRIP SERVICE
-// ═══════════════════════════════════════════════════════════════════════════════
+// ─── TRIPS ────────────────────────────────────────────────────────────────────
 export const tripService = {
-  async getTrips(filters = {}) {
-    await delay();
-    const filtered = applyFilters(stores.trips, filters);
-    return paginate(filtered, filters.page, filters.pageSize);
-  },
-
-  async getTrip(id) {
-    await delay(200);
-    return stores.trips.find((t) => t.id === id) || null;
-  },
-
-  async getActiveTrip() {
-    await delay(200);
-    return stores.trips.find((t) => t.status === 'ONGOING') || null;
-  },
-
-  async startTrip(data) {
-    await delay(400);
-    const trip = {
-      id: generateId(),
-      date: new Date().toISOString(),
-      status: 'ONGOING',
-      passengers: 0,
-      fare: 0,
-      earnings: 0,
-      ...data,
-    };
-    stores.trips.unshift(trip);
-    return { success: true, data: trip };
-  },
-
-  async completeTrip(id, data = {}) {
-    await delay(400);
-    const idx = stores.trips.findIndex((t) => t.id === id);
-    if (idx === -1) return { success: false, error: 'Trip not found' };
-    stores.trips[idx] = {
-      ...stores.trips[idx],
-      ...data,
-      status: 'COMPLETED',
-    };
-    return { success: true, data: stores.trips[idx] };
-  },
-
-  async cancelTrip(id, reason) {
-    await delay(400);
-    const idx = stores.trips.findIndex((t) => t.id === id);
-    if (idx === -1) return { success: false, error: 'Trip not found' };
-    stores.trips[idx] = { ...stores.trips[idx], status: 'CANCELLED', cancelReason: reason || '' };
-    return { success: true, data: stores.trips[idx] };
-  },
-
+  async getTrips(filters = {}) { return get('/trips', filters); },
+  async getTrip(id) { const res = await get(`/trips/${id}`); return single(res); },
+  async getActiveTrip() { const res = await get('/trips/active'); return res; },
+  async startTrip(data) { const res = await post('/trips/start', data); return res; },
+  async completeTrip(id, data = {}) { const res = await post(`/trips/${id}/complete`, data); return res; },
+  async cancelTrip(id, reason) { const res = await post(`/trips/${id}/cancel`, { reason }); return res; },
   async getTripStats(userId) {
-    await delay(300);
-    const trips = userId
-      ? stores.trips
-      : stores.trips;
-    const completed = trips.filter((t) => t.status === 'COMPLETED');
-    return {
-      totalTrips: trips.length,
-      completedTrips: completed.length,
-      cancelledTrips: trips.filter((t) => t.status === 'CANCELLED').length,
-      totalSpent: completed.reduce((sum, t) => sum + (t.fare || 0), 0),
-    };
+    try { const res = await get('/trips/stats', userId ? { userId } : {}); return single(res); }
+    catch { return { totalTrips: 0, completedTrips: 0, cancelledTrips: 0, totalSpent: 0 }; }
   },
+  getAll(filters = {}) { return this.getTrips(filters); },
+  getById(id) { return this.getTrip(id); },
 };
 
-// ═══════════════════════════════════════════════════════════════════════════════
-// VEHICLE SERVICE
-// ═══════════════════════════════════════════════════════════════════════════════
+// ─── VEHICLES ─────────────────────────────────────────────────────────────────
 export const vehicleService = {
-  async getVehicles(filters = {}) {
-    await delay();
-    const filtered = applyFilters(stores.vehicles, filters);
-    return paginate(filtered, filters.page, filters.pageSize);
-  },
-
-  async getVehicle(id) {
-    await delay(200);
-    return stores.vehicles.find((v) => v.id === id) || null;
-  },
-
-  async createVehicle(data) {
-    await delay(400);
-    const vehicle = {
-      id: generateId(),
-      status: 'ACTIVE',
-      registrationStatus: 'PENDING_REVIEW',
-      insuranceExpiry: '2026-12-31',
-      lastInspection: null,
-      cooperativeId: 'coop1',
-      driverId: null,
-      driverName: 'Unassigned',
-      ...data,
-      createdAt: new Date().toISOString(),
-    };
-    stores.vehicles.unshift(vehicle);
-    return { success: true, data: vehicle };
-  },
-
-  async updateVehicle(id, data) {
-    await delay(400);
-    const idx = stores.vehicles.findIndex((v) => v.id === id);
-    if (idx === -1) return { success: false, error: 'Vehicle not found' };
-    stores.vehicles[idx] = { ...stores.vehicles[idx], ...data };
-    return { success: true, data: stores.vehicles[idx] };
-  },
+  async getVehicles(filters = {}) { return get('/vehicles', filters); },
+  async getVehicle(id) { const res = await get(`/vehicles/${id}`); return single(res); },
+  async createVehicle(data) { const res = await post('/vehicles', data); return res; },
+  async updateVehicle(id, data) { const res = await put(`/vehicles/${id}`, data); return res; },
 };
 
-// ═══════════════════════════════════════════════════════════════════════════════
-// DRIVER SERVICE
-// ═══════════════════════════════════════════════════════════════════════════════
+// ─── DRIVERS ──────────────────────────────────────────────────────────────────
 export const driverService = {
-  async getDrivers(filters = {}) {
-    await delay();
-    const filtered = applyFilters(stores.drivers, filters);
-    return paginate(filtered, filters.page, filters.pageSize);
-  },
-
-  async getDriver(id) {
-    await delay(200);
-    return stores.drivers.find((d) => d.id === id) || null;
-  },
-
-  async assignVehicle(driverId, vehicleId) {
-    await delay(400);
-    const vehicle = stores.vehicles.find((v) => v.id === vehicleId);
-    const driver = stores.drivers.find((d) => d.id === driverId);
-    if (!vehicle || !driver) return { success: false, error: 'Driver or vehicle not found' };
-    const idx = stores.vehicles.findIndex((v) => v.id === vehicleId);
-    stores.vehicles[idx] = {
-      ...stores.vehicles[idx],
-      driverId,
-      driverName: driver.name,
-      status: 'ACTIVE',
-    };
-    const dIdx = stores.drivers.findIndex((d) => d.id === driverId);
-    stores.drivers[dIdx] = { ...stores.drivers[dIdx], vehicle: vehicle.plateNumber, vehicleId };
-    return { success: true, data: stores.vehicles[idx] };
-  },
+  async getDrivers(filters = {}) { return get('/drivers', filters); },
+  async getDriver(id) { const res = await get(`/drivers/${id}`); return single(res); },
+  async assignVehicle(driverId, vehicleId) { const res = await post('/drivers/assign-vehicle', { driverId, vehicleId }); return res; },
 };
 
-// ═══════════════════════════════════════════════════════════════════════════════
-// COOPERATIVE SERVICE
-// ═══════════════════════════════════════════════════════════════════════════════
+// ─── COOPERATIVES ─────────────────────────────────────────────────────────────
 export const cooperativeService = {
-  async getCooperatives(filters = {}) {
-    await delay();
-    const filtered = applyFilters(stores.cooperatives, filters);
-    return paginate(filtered, filters.page, filters.pageSize);
-  },
-
-  async getCooperative(id) {
-    await delay(200);
-    return stores.cooperatives.find((c) => c.id === id) || null;
-  },
-
-  async createCooperative(data) {
-    await delay(400);
-    const coop = {
-      id: generateId(),
-      status: 'PENDING_REVIEW',
-      joinDate: new Date().toISOString().split('T')[0],
-      members: 0,
-      drivers: 0,
-      routes: 0,
-      activeTariffs: 0,
-      ...data,
-    };
-    stores.cooperatives.unshift(coop);
-    return { success: true, data: coop };
-  },
-
-  async updateCooperative(id, data) {
-    await delay(400);
-    const idx = stores.cooperatives.findIndex((c) => c.id === id);
-    if (idx === -1) return { success: false, error: 'Cooperative not found' };
-    stores.cooperatives[idx] = { ...stores.cooperatives[idx], ...data };
-    return { success: true, data: stores.cooperatives[idx] };
-  },
+  async getCooperatives(filters = {}) { return get('/cooperatives', filters); },
+  async getCooperative(id) { const res = await get(`/cooperatives/${id}`); return res; },
+  async createCooperative(data) { const res = await post('/cooperatives', data); return res; },
+  async updateCooperative(id, data) { const res = await put(`/cooperatives/${id}`, data); return res; },
 };
 
-// ═══════════════════════════════════════════════════════════════════════════════
-// PROPOSAL SERVICE (Tariff proposals)
-// ═══════════════════════════════════════════════════════════════════════════════
+// ─── MEMBERS ──────────────────────────────────────────────────────────────────
+export const memberService = {
+  async getMembers(filters = {}) { return get('/members', filters); },
+  async getMember(id) { const res = await get(`/members/${id}`); return single(res); },
+  async createMember(data) { const res = await post('/members', data); return res; },
+  async updateMember(id, data) { const res = await put(`/members/${id}`, data); return res; },
+};
+
+// ─── PROPOSALS ────────────────────────────────────────────────────────────────
 export const proposalService = {
-  async getProposals(filters = {}) {
-    await delay();
-    const filtered = applyFilters(stores.proposals, filters);
-    return paginate(filtered, filters.page, filters.pageSize);
-  },
-
-  async getProposal(id) {
-    await delay(200);
-    return stores.proposals.find((p) => p.id === id) || null;
-  },
-
-  async createProposal(data) {
-    await delay(400);
-    const proposal = {
-      id: generateId(),
-      status: 'PENDING',
-      submittedDate: new Date().toISOString().split('T')[0],
-      cooperativeId: 'coop1',
-      ...data,
-    };
-    stores.proposals.unshift(proposal);
-    return { success: true, data: proposal };
-  },
-
-  async reviewProposal(id, status, notes) {
-    await delay(400);
-    const idx = stores.proposals.findIndex((p) => p.id === id);
-    if (idx === -1) return { success: false, error: 'Proposal not found' };
-    stores.proposals[idx] = {
-      ...stores.proposals[idx],
-      status,
-      reviewNotes: notes || '',
-      reviewedAt: new Date().toISOString(),
-    };
-    return { success: true, data: stores.proposals[idx] };
-  },
-
-  async withdrawProposal(id) {
-    await delay(400);
-    const idx = stores.proposals.findIndex((p) => p.id === id);
-    if (idx === -1) return { success: false, error: 'Proposal not found' };
-    stores.proposals[idx] = { ...stores.proposals[idx], status: 'REJECTED' };
-    return { success: true, data: stores.proposals[idx] };
-  },
+  async getProposals(filters = {}) { return get('/proposals', filters); },
+  async getProposal(id) { const res = await get(`/proposals/${id}`); return single(res); },
+  async createProposal(data) { const res = await post('/proposals', data); return res; },
+  async reviewProposal(id, status, notes) { const res = await post(`/proposals/${id}/review`, { status, notes }); return res; },
+  async withdrawProposal(id) { const res = await post(`/proposals/${id}/withdraw`); return res; },
 };
 
-// ═══════════════════════════════════════════════════════════════════════════════
-// REPORT SERVICE
-// ═══════════════════════════════════════════════════════════════════════════════
+// ─── REPORTS ──────────────────────────────────────────────────────────────────
 export const reportService = {
   async getReport(type = 'trips', dateRange = {}) {
-    await delay(500);
-    const { from, to } = dateRange;
-    const trips = stores.trips.filter((t) => {
-      if (from && t.date && t.date.slice(0, 10) < from) return false;
-      if (to && t.date && t.date.slice(0, 10) > to) return false;
-      return true;
-    });
-    const totalRevenue = trips.reduce((sum, t) => sum + (t.earnings || t.fare || 0), 0);
-    const totalComplaints = stores.complaints.length;
-
-    let summary;
-    if (type === 'revenue') {
-      summary = { totalTrips: trips.length, total: totalRevenue, avgPerTrip: trips.length ? Math.round(totalRevenue / trips.length) : 0, refundedTrips: trips.filter((t) => t.status === 'CANCELLED').length };
-    } else if (type === 'complaints') {
-      summary = { totalTrips: trips.length, total: totalComplaints, open: stores.complaints.filter((c) => c.status === 'OPEN').length, resolved: stores.complaints.filter((c) => c.status === 'RESOLVED' || c.status === 'CLOSED').length };
-    } else {
-      summary = { totalTrips: trips.length, total: totalRevenue, completedTrips: trips.filter((t) => t.status === 'COMPLETED').length, cancelledTrips: trips.filter((t) => t.status === 'CANCELLED').length };
-    }
-
-    return {
-      success: true,
-      data: {
-        type,
-        summary,
-        generatedAt: new Date().toISOString(),
-      },
-    };
+    const res = await get('/reports', { type, ...dateRange });
+    return res?.data || res;
   },
 };
 
-// ═══════════════════════════════════════════════════════════════════════════════
-// MEMBER SERVICE (Cooperative members)
-// ═══════════════════════════════════════════════════════════════════════════════
-export const memberService = {
-  async getMembers(filters = {}) {
-    await delay();
-    const filtered = applyFilters(stores.members, filters);
-    return paginate(filtered, filters.page, filters.pageSize);
+// ─── SAVED ROUTES ─────────────────────────────────────────────────────────────
+export const savedRouteService = {
+  async getSavedRoutes(userId) {
+    const res = await get('/saved-routes', userId ? { userId } : {});
+    return res?.data || res || [];
   },
-
-  async getMember(id) {
-    await delay(200);
-    return stores.members.find((m) => m.id === id) || null;
-  },
-
-  async createMember(data) {
-    await delay(400);
-    const member = {
-      id: generateId(),
-      status: 'PENDING_VERIFICATION',
-      joinDate: new Date().toISOString().split('T')[0],
-      trips: 0,
-      ...data,
-    };
-    stores.members.unshift(member);
-    return { success: true, data: member };
-  },
-
-  async updateMember(id, data) {
-    await delay(400);
-    const idx = stores.members.findIndex((m) => m.id === id);
-    if (idx === -1) return { success: false, error: 'Member not found' };
-    stores.members[idx] = { ...stores.members[idx], ...data };
-    return { success: true, data: stores.members[idx] };
-  },
+  async saveRoute(routeId) { const res = await post('/saved-routes', { routeId }); return res?.data || res; },
+  async removeSavedRoute(id) { const res = await del(`/saved-routes/${id}`); return res?.data || res; },
 };
 
-// ═══════════════════════════════════════════════════════════════════════════════
-// AUDIT SERVICE (alias used by Authority pages)
-// ═══════════════════════════════════════════════════════════════════════════════
-export const auditService = {
-  async getAuditLogs(filters = {}) {
-    await delay();
-    const filtered = applyFilters(stores.auditLogs, filters);
-    return paginate(filtered, filters.page, filters.pageSize);
-  },
-
-  async getAuditLog(id) {
-    await delay(200);
-    return stores.auditLogs.find((a) => a.id === id) || null;
-  },
-};
+export const generateId = () => Math.random().toString(36).substr(2, 9);

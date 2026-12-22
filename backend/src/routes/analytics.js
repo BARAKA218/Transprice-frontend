@@ -1,0 +1,16 @@
+import { Router } from 'express';
+import { authenticate } from '../middleware/auth.js';
+import * as c from '../controllers/analyticsController.js';
+const router = Router();
+router.get('/dashboard', authenticate, c.dashboardStats);
+router.get('/fare-trends', authenticate, c.fareTrends);
+router.get('/route-activity', authenticate, c.routeActivity);
+router.get('/complaint-stats', authenticate, c.complaintStats);
+router.get('/research-stats', authenticate, c.researchStats);
+router.get('/source-activity', authenticate, c.sourceActivity);
+router.get('/district-activity', authenticate, c.districtActivity);
+router.get('/transport-usage', authenticate, c.transportUsage);
+router.get('/route-popularity', authenticate, c.routePopularity);
+router.get('/complaint-trends', authenticate, c.complaintTrends);
+router.get('/recent-activity', authenticate, c.recentActivity);
+export default router;

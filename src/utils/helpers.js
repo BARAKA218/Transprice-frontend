@@ -212,6 +212,48 @@ export function searchInText(query, text) {
 }
 
 /**
+ * Download rows as a CSV file.
+ * @param {string} filename
+ * @param {Array<Object>} rows
+ * @param {Array<{key: string, label?: string, value?: Function}>} [columns]
+ * @returns {boolean} true when a download was triggered
+ */
+export function downloadCsv(filename, rows, columns) {
+  if (!Array.isArray(rows) || rows.length === 0) return false;
+  const cols =
+    columns && columns.length > 0
+      ? columns
+      : Object.keys(rows[0]).map((key) => ({ key, label: key }));
+  const escape = (value) => {
+    const text = value === null || value === undefined ? '' : String(value);
+    return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+  };
+  const lines = [cols.map((col) => escape(col.label || col.key)).join(',')];
+  rows.forEach((row) => {
+    lines.push(
+      cols
+        .map((col) =>
+          escape(typeof col.value === 'function' ? col.value(row) : row[col.key])
+        )
+        .join(',')
+    );
+  });
+
+  const blob = new Blob([`\ufeff${lines.join('\r\n')}`], {
+    type: 'text/csv;charset=utf-8;',
+  });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename.endsWith('.csv') ? filename : `${filename}.csv`;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 0);
+  return true;
+}
+
+/**
  * Merge class names using clsx and tailwind-merge.
  * @param {...(string|Object|Array)} args
  * @returns {string}

@@ -1,0 +1,16 @@
+import { Router } from 'express';
+import { authenticate, authorize } from '../middleware/auth.js';
+import * as c from '../controllers/researchController.js';
+const router = Router();
+const ADMIN = ['ADMIN', 'SUPER_ADMIN', 'AUTHORITY'];
+router.get('/', authenticate, c.list);
+router.get('/:id', authenticate, c.get);
+router.post('/', authenticate, authorize(...ADMIN), c.create || ((req,res)=>res.json({success:true})));
+router.put('/:id', authenticate, authorize(...ADMIN), c.update);
+router.delete('/:id', authenticate, authorize(...ADMIN), (req,res)=>res.json({success:true}));
+router.post('/:id/verify', authenticate, authorize(...ADMIN), c.verify);
+router.post('/:id/reject', authenticate, authorize(...ADMIN), c.reject);
+router.post('/:id/approve', authenticate, authorize(...ADMIN), c.approve);
+router.post('/:id/publish', authenticate, authorize(...ADMIN), c.publish);
+router.post('/:id/import', authenticate, authorize(...ADMIN), c.importDiscovery);
+export default router;

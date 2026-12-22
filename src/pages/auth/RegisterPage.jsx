@@ -44,13 +44,14 @@ export default function RegisterPage() {
   const onSubmit = async (data) => {
     clearError();
     try {
-      await registerUser({
+      const result = await registerUser({
         name: data.name,
         email: data.email,
         password: data.password,
         phone: data.phone,
         role: data.role,
       });
+      if (!result?.success) return;
       setSuccess(true);
       setTimeout(() => navigate('/login'), 2000);
     } catch (err) {
@@ -124,7 +125,7 @@ export default function RegisterPage() {
             <label className="flex items-start gap-2 cursor-pointer">
               <input type="checkbox" className="mt-0.5 h-4 w-4 rounded border-neutral-300 text-green-600 focus:ring-green-500" {...register('acceptTerms')} />
               <span className="text-sm text-neutral-600 dark:text-neutral-400">
-                I agree to the <a href="#" className="text-green-600 hover:underline">Terms of Service</a> and <a href="#" className="text-green-600 hover:underline">Privacy Policy</a>
+                I agree to the <Link to="/terms" className="text-green-600 hover:underline">Terms of Service</Link> and <Link to="/privacy" className="text-green-600 hover:underline">Privacy Policy</Link>
               </span>
             </label>
             {errors.acceptTerms && <p className="text-xs text-red-500">{errors.acceptTerms.message}</p>}

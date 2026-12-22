@@ -1,0 +1,11 @@
+import { Router } from 'express';
+import { authenticate } from '../middleware/auth.js';
+import * as c from '../controllers/proposalController.js';
+const router = Router();
+router.get('/', authenticate, c.list);
+router.get('/:id', authenticate, c.get);
+router.post('/', authenticate, c.create);
+router.put('/:id/review', authenticate, c.review);
+router.post('/:id/review', authenticate, c.review);
+router.put('/:id/withdraw', authenticate, c.withdraw);
+export default router;

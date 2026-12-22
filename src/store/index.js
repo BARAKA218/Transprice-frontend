@@ -3,11 +3,16 @@ import { persist } from 'zustand/middleware';
 import { authService, notificationService } from '../services/api';
 
 // AUTH STORE
+const initialToken = localStorage.getItem('transprice_token');
+const initialUser = (() => {
+  try { return JSON.parse(localStorage.getItem('transprice_user') || 'null'); } catch { return null; }
+})();
+
 export const useAuthStore = create((set) => ({
-  user: null,
-  isAuthenticated: false,
+  user: initialUser,
+  isAuthenticated: Boolean(initialToken && initialUser),
   loading: false,
-  token: null,
+  token: initialToken,
   error: null,
 
   setError: (error) => set({ error }),
@@ -88,9 +93,9 @@ export const useAuthStore = create((set) => ({
     try {
       const { user } = useAuthStore.getState();
       if (!user) return { success: false, error: 'Not authenticated' };
-      const result = useAuthStore.getState().updateUser(data);
-      set({ loading: false });
-      return result;
+      const updated = await authService.updateProfile(data);
+      set({ user: updated, loading: false });
+      return { success: true, user: updated };
     } catch (error) {
       set({ loading: false, error: error.message });
       return { success: false, error: error.message };

@@ -15,14 +15,6 @@ import { formatCurrency, formatDate, getTransportTypeLabel } from '../../utils/h
 
 const statusOptions = ['DRAFT', 'PENDING_REVIEW', 'VERIFIED', 'PUBLISHED', 'EXPIRED', 'REJECTED'];
 
-const historyExample = {
-  oldFare: 3000,
-  newFare: 3500,
-  changedAt: '2025-09-01',
-  changedBy: 'Paul Nshimiyimana',
-  reason: 'Annual fare review per RURA guidelines.',
-};
-
 export default function AuthorityFaresPage() {
   const [fares, setFares] = useState([]);
   const [routes, setRoutes] = useState([]);
@@ -67,7 +59,7 @@ export default function AuthorityFaresPage() {
   });
 
   const handleOpenHistory = async () => {
-    const { data } = await fareService.getFareHistory(selected.id);
+    const data = await fareService.getFareHistory(selected.id);
     setHistory(data);
     setShowHistory(true);
   };
@@ -236,7 +228,7 @@ export default function AuthorityFaresPage() {
                 <p className="text-sm text-neutral-500 dark:text-neutral-400">
                   Changed by <span className="font-medium text-neutral-800 dark:text-neutral-200">{entry.changedBy}</span> on {formatDate(entry.changedAt)}
                 </p>
-                <StatusBadge status="APPROVED" />
+                <StatusBadge status={entry.status || 'PUBLISHED'} />
               </div>
               <div className="mt-3 flex items-center gap-3">
                 <div className="rounded-lg bg-red-50 px-3 py-2 text-red-500 line-through dark:bg-red-900/20">
@@ -252,27 +244,6 @@ export default function AuthorityFaresPage() {
               </p>
             </div>
           ))}
-          {/* Example history entry */}
-          <div className="rounded-xl border border-neutral-200 p-4 dark:border-neutral-700">
-            <div className="flex items-center justify-between">
-              <p className="text-sm text-neutral-500 dark:text-neutral-400">
-                Changed by <span className="font-medium text-neutral-800 dark:text-neutral-200">{historyExample.changedBy}</span> on {formatDate(historyExample.changedAt)}
-              </p>
-              <StatusBadge status="APPROVED" />
-            </div>
-            <div className="mt-3 flex items-center gap-3">
-              <div className="rounded-lg bg-red-50 px-3 py-2 text-red-500 line-through dark:bg-red-900/20">
-                {formatCurrency(historyExample.oldFare)}
-              </div>
-              <ChevronRight size={16} className="text-neutral-400" />
-              <div className="rounded-lg bg-green-50 px-3 py-2 font-semibold text-green-700 dark:bg-green-900/20 dark:text-green-400">
-                {formatCurrency(historyExample.newFare)}
-              </div>
-            </div>
-            <p className="mt-3 border-t border-neutral-100 pt-3 text-sm text-neutral-600 dark:border-neutral-800 dark:text-neutral-400">
-              Reason: {historyExample.reason}
-            </p>
-          </div>
         </div>
       </Modal>
     </div>
